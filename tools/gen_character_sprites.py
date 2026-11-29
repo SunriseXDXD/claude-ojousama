@@ -1,8 +1,16 @@
-"""Generate the ChatGPT dragon's or the DeepSeek whale's sprite sheets with OpenAI's image model.
+"""Generate a character's sprite sheets (the ChatGPT dragon, the DeepSeek whale, or your own look for any of
+the three girls) with OpenAI's image model.
 
 For every animation the model gets three things: Claude Ojousama's finished strip (assets/sprites) as
-the pose and layout reference, the character's sample art (sample/*.png) as the look, and the same
+the pose and layout reference, the character's reference art as the look, and the same
 per-animation description that made Claude's sheets (tools/gen_sprites.py), adapted to the new girl.
+
+A character's look is its reference pictures plus a one-sentence description. The dragon and the whale
+have built-in ones; for your own, pass --refs and --desc once and they are saved to
+assets/characters/<char>/look.json for every later run (and for tools/make_gpt_pack.py):
+
+  python3 tools/gen_character_sprites.py --char ojousama --refs my/cat1.png,my/cat2.png \
+      --desc "a sleepy black cat girl: short black bob, yellow eyes, cat ears, red hoodie" --only typing,idle
 The raw sheets land in assets/characters/<char>/raw/ and are then cut, scaled to Claude's size and
 palette-reduced by process_sprites.py.
 
@@ -14,7 +22,7 @@ palette-reduced by process_sprites.py.
 Options: --model (default gpt-image-2), --quality low|medium|high (default high),
 --transparent (ask for a transparent background; only for models that support it — otherwise the
 sheet comes on flat magenta, which process_sprites.py keys out), --jobs N (parallel requests),
---refs a.png,b.png (character art; defaults to sample/ChatGPT*.png or sample/DeepSeek*.png).
+--refs a.png,b.png and --desc "..." (the look; see above).
 Needs Pillow. Roughly one image request per animation; check OpenAI's current image pricing.
 """
 import argparse
@@ -62,6 +70,43 @@ CHARS = {
 }
 
 
+# The app shows these: ojousama with Claude Code, dragon with Codex, whale with DeepSeek Harness.
+APP_CHARS = ("ojousama", "dragon", "whale")
+
+
+def look_path(char):
+    return os.path.join(ROOT, "assets", "characters", char, "look.json")
+
+
+def look(char, refs=None, desc=None):
+    """A character's look: {"refs": [paths], "desc": "..."}. Explicit values win and are saved for next time."""
+    saved = {}
+    if os.path.exists(look_path(char)):
+        with open(look_path(char), encoding="utf-8") as f:
+            saved = json.load(f)
+    built = CHARS.get(char, {})
+    if refs or desc:
+        rel = lambda r: os.path.relpath(r, ROOT) if os.path.abspath(r).startswith(ROOT + os.sep) else r  # noqa: E731
+        saved = {"refs": [rel(r) for r in refs] if refs else saved.get("refs") or [], "desc": desc or saved.get("desc") or built.get("desc", "")}
+        os.makedirs(os.path.dirname(look_path(char)), exist_ok=True)
+        with open(look_path(char), "w", encoding="utf-8") as f:
+            json.dump(saved, f, ensure_ascii=False, indent=2)
+    pics = saved.get("refs") or ([built["refs"]] if built else [])
+    files = []
+    for r in pics:
+        r = r if os.path.isabs(r) else os.path.join(ROOT, r)
+        files += sorted(glob.glob(r)) if any(ch in r for ch in "*?[") else [r]
+    text = saved.get("desc") or built.get("desc")
+    if not text or not files:
+        sys.exit(f"No look for '{char}' yet: pass --refs a.png,b.png and --desc \"what she looks like\" once.")
+    missing = [f for f in files if not os.path.exists(f)]
+    if missing:
+        sys.exit(f"Reference picture not found: {', '.join(missing)}")
+    if char not in APP_CHARS:
+        print(f"note: the app only shows {', '.join(APP_CHARS)}; '{char}' sprites won't appear until you use one of those names")
+    return {"refs": files, "desc": text}
+
+
 def claude_jobs():
     """The per-animation descriptions Claude's sheets were made from (without needing requests)."""
     sys.modules.setdefault("requests", types.ModuleType("requests"))
@@ -70,6 +115,9 @@ def claude_jobs():
 
 
 # Claude's own details in those descriptions, and what each character has instead.
+GENERIC = [(r"long orange hair", "her long hair"), (r"her cardigan collar", "her collar"), (r"(her )?cardigan sleeve", "her sleeve"),
+           (r"little sunflower prints", "little prints"), (r"a single sunflower tucked into the ribbon", "a small charm tied to the ribbon"),
+           (r"small sunflower petals", "small sparkles"), (r"orange over-ear headphones", "over-ear headphones")]
 SWAPS = {
     "dragon": [(r"long orange hair", "long silver-white hair"), (r"her cardigan collar", "her collar"), (r"(her )?cardigan sleeve", "her long sleeve"),
                (r"little sunflower prints", "little silver star prints"), (r"a single sunflower tucked into the ribbon", "a small white knot charm tied to the ribbon"),
@@ -82,7 +130,7 @@ SWAPS = {
 
 def adapt(text, char):
     text = text.replace("exactly like the reference", "exactly like image 1")
-    for pat, rep in SWAPS[char]:
+    for pat, rep in SWAPS.get(char, GENERIC):
         text = re.sub(pat, rep, text)
     return text
 
@@ -163,7 +211,8 @@ def request_edit(key, fields, images, base_url, tries=4):
 
 def main():
     ap = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
-    ap.add_argument("--char", required=True, choices=sorted(CHARS))
+    ap.add_argument("--char", required=True, help="ojousama (Claude), dragon (Codex) or whale (DeepSeek)")
+    ap.add_argument("--desc", help="one sentence on what the character looks like (saved in look.json)")
     ap.add_argument("--only", help="comma-separated animation names")
     ap.add_argument("--model", default=os.environ.get("OPENAI_IMAGE_MODEL") or os.environ.get("PET_IMG_MODEL") or "gpt-image-2")
     ap.add_argument("--quality", default="high", choices=["low", "medium", "high"])
@@ -180,13 +229,10 @@ def main():
     key = os.environ.get("OPENAI_API_KEY") or os.environ.get("PET_IMG_KEY")
     if not key and not a.dry_run:
         sys.exit("Set OPENAI_API_KEY first (an OpenAI API key with image access).")
-    char = CHARS[a.char]
-    refs = a.refs.split(",") if a.refs else sorted(glob.glob(os.path.join(ROOT, char["refs"])))
-    if not refs:
-        sys.exit(f"No character art found ({char['refs']}); pass --refs a.png,b.png")
+    char = look(a.char, [os.path.abspath(r) for r in a.refs.split(",")] if a.refs else None, a.desc)
     ref_bytes = []
-    for r in refs[:3]:
-        im = Image.open(r if os.path.isabs(r) else os.path.join(ROOT, r)).convert("RGBA")
+    for r in char["refs"][:3]:
+        im = Image.open(r).convert("RGBA")
         im.thumbnail((1024, 1024))
         flat = Image.new("RGBA", im.size, (255, 255, 255, 255))
         flat.alpha_composite(im)

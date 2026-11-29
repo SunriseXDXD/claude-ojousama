@@ -53,6 +53,7 @@
       "!assets/raw/**/*",
       "!assets/reference/**/*",
       "!assets/characters/*/raw/**/*",
+      "!assets/characters/*/look.json",
       "package.json"
     ],
     "asar": false,

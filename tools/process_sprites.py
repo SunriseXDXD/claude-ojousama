@@ -308,7 +308,7 @@ def add(names):
 
 def import_pictures(folder, raw, char=""):
     """Copy returned pictures into raw/, matching names like "07_sit.png", "sit (1).png", "Sit.PNG" or
-    "whale_07_sit.png" (a folder with both characters: only this character's are taken)."""
+    "whale_07_sit.png" (a folder with several characters: only this character's are taken)."""
     import re
     import shutil
 
@@ -319,11 +319,11 @@ def import_pictures(folder, raw, char=""):
         if ext.lower() not in (".png", ".jpg", ".jpeg", ".webp"):
             continue
         low = stem.lower()
-        owner = re.match(r"^(dragon|whale|ojousama)[\s._-]+", low)
-        if owner:
+        owner = re.match(r"^([a-z][a-z0-9]*)[\s._-]+\d", low)  # "whale_07_sit": a character's prefix
+        if owner and owner.group(1) not in ANIMS:
             if owner.group(1) != char:
-                continue  # the other character's picture
-            low = low[owner.end() :]
+                continue  # another character's picture
+            low = low[len(owner.group(1)) :].lstrip(" ._-")
         m = re.match(r"^\d*[\s._-]*([a-z]+)", low)
         name = m.group(1) if m else ""
         if name not in ANIMS or "pose" in stem.lower():

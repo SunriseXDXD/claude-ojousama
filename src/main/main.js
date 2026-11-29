@@ -3165,7 +3165,10 @@ function applyCharacter() {
   const b = backend()
   P.setCharacter(b.character)
   P.setImageMode(b.images)
-  loadSprites(P.character().sprites)
+  // assets/characters/<id>/sprites (tools/process_sprites.py --char <id>) replaces the character's default look,
+  // so Claude can get a custom look too.
+  const own = path.join('characters', P.character().id, 'sprites')
+  loadSprites(fs.existsSync(path.join(ASSETS, own, 'manifest.json')) ? own : P.character().sprites)
 }
 
 /** Settings switched the AI core: another girl moves in. */

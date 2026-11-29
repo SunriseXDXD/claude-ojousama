@@ -198,42 +198,107 @@ npm run install-app      # 构建并安装到当前用户目录，然后启动
 | Codex（ChatGPT） | **ChatGPT 龙娘**：成熟温柔的白龙大姐姐，银发紫瞳、白色礼服，总说「我在呢」「稳稳接住你」，喜欢亮晶晶的东西；便签署名「白龙」 |
 | DeepSeek Harness | **DeepSeek 鲸鱼娘**：吃白饭的蓝色「大肥鱼」女仆，自称「本鱼」、叫你「鱼片」，爱摸鱼、爱讨 Token，最讨厌别人叫她大肥鱼（「是小鲸鱼！」）；便签署名「小鲸鱼🐋」 |
 
-安装和登录方法见「[安装](#-安装)」。
+安装和登录方法见「[安装](#-安装)」；想换她们的样子，见「[自定义她的形象](#-自定义她的形象)」。
 
 - 三个内核用同一套权限：只读 / 工作区可写 / 完全访问。Codex 走 `codex app-server`（审批策略 `never`，用沙箱限制权限）；DeepSeek Harness 走 `dsh --profile headless --json`，按权限和场景关掉用不到的工具，截图以文件形式交给它的 `read_image` 工具。
 - 路径和模型留空会自动查找（PATH、`~/.local/bin`、Homebrew、npm 全局目录，以及 Codex / DeepSeek Harness 桌面应用自带的命令行）。Codex 的模型和推理强度、DeepSeek Harness 的模型（`provider/model`）可以在设置里单独填。
 
-### 龙娘和鲸鱼娘的精灵图
+## 🎨 自定义她的形象
 
-龙娘和鲸鱼娘的 47 个动作都已经画好（用 `sample/` 里的立绘、由 Codex 内置的图片生成画出，再经 `process_sprites.py --char` 处理）。以后要重画或给新动作补图，有下面几种办法；某个动作还没有图时，会暂时用大小姐的图代替。
+三个角色共用同一套 47 个动作。想把她换成你自己的角色（或者重画龙娘、鲸鱼娘），只要准备几张角色立绘：工具会拿大小姐现成的每个动作当姿势参考，让图片模型照着重画成你的角色，再自动切帧、去背景、缩放成桌宠能用的精灵图。龙娘和鲸鱼娘就是这样用 `sample/` 里的立绘画出来的。
 
-**在 ChatGPT 里手动画（不需要 API Key）：** 运行 `python3 tools/make_gpt_pack.py`，生成 `claude-ojousama-gpt-pack.zip`。里面每个角色一个文件夹，47 个动作按 8 个一组分成 6 组：每组一个文件夹，放着两张立绘、8 张姿势参考图和一段提示词。在 ChatGPT 里新开对话，把这组的图片一次拖进去、粘贴提示词，之后只需回复 next，它会一张张画完并告诉你每张存成什么名字（单张重画用 `redo_prompts/`）。可以发给有 ChatGPT 的朋友画，画完把 `results/` 里按编号命名的图（如 `07_sit.png`）发回来，然后：
+**先选名字**：给哪个 AI 内核下的她换形象，就用哪个名字：`ojousama`（Claude Code）、`dragon`（Codex）、`whale`（DeepSeek Harness）。下面以给 Claude 换形象为例；重画龙娘或鲸鱼娘时，她们自带立绘和描述，可以跳过第 1 步。
 
-```bash
-python3 tools/process_sprites.py --char dragon --from 收到的龙娘图片文件夹
-```
+### 1. 准备形象
 
-**用 Codex 全自动画（ChatGPT Plus / Pro 登录即可，不需要 API Key）：** 包里还有 `CODEX_PROMPT.txt`。在解压后的文件夹里运行 `codex -s workspace-write -a never`，把这段提示词贴进去，Codex 会用内置的图片生成一张张画完，全部存进 `output/`（`dragon_01_typing.png` … `whale_47_magic.png`），中断后重贴一次就从没画的接着画。画图消耗 Codex 额度比普通对话快 3–5 倍。拿回 `output/` 后：
+找 2–3 张清晰的全身立绘（正面、背景简单最好），再用一句英文写清外貌：发型发色、眼睛、耳朵 / 角 / 尾巴、衣服鞋子。然后运行一次：
 
 ```bash
-python3 tools/process_sprites.py --char dragon --from output
-python3 tools/process_sprites.py --char whale --from output
+python3 tools/gen_character_sprites.py --char ojousama \
+  --refs my-art/front.png,my-art/back.png \
+  --desc "a sleepy black cat girl: short black bob, yellow eyes, black cat ears and tail, oversized red hoodie, white sneakers" \
+  --only typing --dry-run
 ```
 
-**用 OpenAI API 自动画：**
+立绘路径和描述会存进 `assets/characters/ojousama/look.json`，之后的命令都会自动用它，不用再写。`--dry-run` 不画图，只在 `assets/characters/ojousama/raw/` 里生成 `typing` 的姿势参考图和提示词，可以先看看。
+
+### 2. 画 47 张动作图（三选一）
+
+| 方式 | 需要什么 | 怎么做 |
+|---|---|---|
+| **Codex（推荐，全自动）** | 用 ChatGPT Plus / Pro 登录的 [Codex](https://developers.openai.com/codex/cli) | 生成绘制包 → 解压 → 在文件夹里运行 `codex -s workspace-write -a never` → 粘贴包里的 `CODEX_PROMPT.txt`。全部画完存进 `output/`，中断后再贴一次会从没画的接着画 |
+| **ChatGPT 网页** | ChatGPT 账号 | 生成绘制包，每组（8 个动作）开一个新对话：把 `batch_N` 里的图片一次拖进去，粘贴 `PROMPT.txt`，之后只回复 `next`；按它给的文件名存进 `results/` |
+| **OpenAI API** | OpenAI API Key（按张付费） | `python3 tools/gen_character_sprites.py --char ojousama`，直接画进 `raw/`，跳过第 3 步的 `--from` |
+
+生成绘制包（可以发给有 ChatGPT 的朋友画，里面有中英文说明）：
 
 ```bash
-export OPENAI_API_KEY=sk-...                                     # 需要能用图片模型的 OpenAI API Key
-python3 tools/gen_character_sprites.py --char whale --only idle,wave   # 先试两张，看效果和花费
-python3 tools/gen_character_sprites.py --char whale              # 全部 47 个动作（已生成的会跳过）
-python3 tools/process_sprites.py --char whale                    # 切帧、去背景、缩到和大小姐一样大、统一调色板
+python3 tools/make_gpt_pack.py --char ojousama my-pack.zip      # 可以写多个 --char；不写就是 dragon 和 whale
 ```
 
-每个动作发一次图片编辑请求（默认 `gpt-image-2`，可用 `--model` 换），一起发过去的有三样东西：大小姐这个动作的成品条带（决定 4 帧的姿势、构图和大小）、`sample/` 里这个角色的立绘（决定长相和服装）、当初生成大小姐时这个动作的描述（换成新角色的发型、道具）。生成在洋红色纯色背景上，`process_sprites.py --char` 会把背景抠掉、按空白列切成 4 帧、以打字动作的书桌高度统一缩放，并重新算出坐窗口、举牌、拖绳这些动作的锚点。托盘图标和面板头像从她挥手的第一帧裁出来。只画了一部分时，其余动作继续用大小姐的图。
+包里每个角色一个文件夹：两张立绘、47 张姿势参考图（按最常用的排在前面，8 个一组）、每组一段提示词、每个动作一段单独重画用的提示词（`redo_prompts/`），外加给 Codex 的 `CODEX_PROMPT.txt`。
 
-- 背景：`gpt-image-2` 不支持透明背景，所以默认用洋红色再抠图；用支持透明背景的模型时可以加 `--transparent`。
-- 不满意的动作：`--only 动作名 --force` 重新生成，再跑一次 `process_sprites.py --char`。
-- 兼容 OpenAI 图片编辑接口的其他服务：设置 `OPENAI_BASE_URL`（或沿用 `PET_IMG_BASE` / `PET_IMG_KEY`）。
+### 3. 处理并装进桌宠
+
+```bash
+python3 tools/process_sprites.py --char ojousama --from output    # output/ 或 results/ 文件夹
+npm run install-app
+```
+
+它会按文件名认图（`ojousama_07_sit.png`、`07_sit.png`、`sit (1).png` 都行，别的角色的图会跳过），抠掉洋红背景，按空白列切成 4 帧，以打字动作的书桌高度统一缩放（个别画得太大或太小的动作会拉回大小姐的尺寸），重新算出坐窗口、举牌、拖绳这些动作的锚点，再从挥手的第一帧裁出托盘图标和面板头像。结果在 `assets/characters/ojousama/`。只画了一部分时，没画的动作暂时用大小姐的图；想换回原样，删掉 `assets/characters/ojousama/sprites` 即可。
+
+**小贴士**
+
+- 先只画 `typing`、`idle`、`wave` 三张看效果，满意再全画。`typing` 必须有：它决定整体缩放。
+- 角色一直画走样，多半是立绘不清楚或描述太笼统：把容易画错的细节（角的形状、尾巴颜色、发饰）写进 `--desc`，重新生成绘制包。
+- 某张不满意：删掉 `output/` 里那张再让 Codex 跑一次，或用 `redo_prompts/` 里对应的提示词单独重画，然后重新运行第 3 步。
+- 背景必须是纯洋红色（`#FF00FF`），角色身上不要有洋红色，否则会被一起抠掉。
+- Codex 画图消耗额度比普通对话快 3–5 倍，47 张可能要分几次额度窗口；OpenAI API 用 `--quality medium` 更省钱。
+- OpenAI API 方式的其他选项：`--model` 换模型（默认 `gpt-image-2`）、`--transparent` 让支持透明背景的模型直接出透明图、`OPENAI_BASE_URL` 接兼容的服务。
+- 想连名字、性格和台词一起换：改 `src/main/characters/` 里对应的文件（`ojousama.js`、`dragon.js`、`whale.js`），中英文台词都在里面。
+
+### 提示词
+
+<details>
+<summary>交给 Codex 的提示词（<code>CODEX_PROMPT.txt</code>）</summary>
+
+```text
+Generate pixel-art sprite sheets for a desktop pet with your built-in image generation ($imagegen, the built-in image_gen tool; no API key, no CLI fallback). Work through every sheet without stopping to ask me anything.
+
+FILES (all relative to this folder)
+- Characters: ojousama/. Finish one character's folder before starting the next, in that order.
+- Character references: <character>/batch_1/ref_1.jpg and ref_2.jpg.
+- Pose sheets: <character>/batch_*/NN_name_pose.png (47 per character, numbered 01-47). Each is a finished 4-frame animation of a different character (an orange-haired girl with a sunflower clip and a beige cardigan).
+- What each sheet must show: <character>/redo_prompts/NN_name.txt. Follow it exactly.
+
+FOR EACH POSE SHEET, in number order
+1. Skip it if output/<character>_NN_name.png already exists (so this prompt can be re-run to resume).
+2. Make sure ref_1.jpg, ref_2.jpg and the pose sheet are visible to you (open them with view_image; open the refs again whenever they are no longer in view).
+3. Call image_gen once: generate a new image that redraws the pose sheet as the character in ref_1/ref_2, following NN_name.txt. Input images: ref_1 and ref_2 = character reference, pose sheet = pose, layout and size reference. Landscape 1536x1024. Exactly 4 frames side by side, evenly spaced, same poses and props as the pose sheet, crisp chibi pixel art, solid flat magenta #FF00FF background, no text, grid lines or borders.
+4. Copy the generated PNG from $CODEX_HOME/generated_images/ (usually ~/.codex/generated_images/) to output/<character>_NN_name.png, for example output/ojousama_01_typing.png. Never overwrite an existing file there.
+5. Only regenerate (once) if the result clearly has the wrong character or not 4 frames. Don't polish or iterate otherwise.
+
+Keep going until all 47 files are in output/, then list any that failed. Keep progress messages to one short line per sheet.
+```
+
+</details>
+
+<details>
+<summary>每个动作的提示词（<code>redo_prompts/NN_name.txt</code>，ChatGPT 网页和 Codex 都用它）</summary>
+
+```text
+Redraw the attached pose sheet ("<动作名>", 4 frames) again as my character from ref_1.jpg and ref_2.jpg earlier in this chat: <你的 --desc>.
+
+Keep the 4 frames side by side in one row, evenly spaced, with the same poses, framing, size and props as the pose sheet. Use my character's own hair, horns or fins, wings or tail and outfit, the same as in every other sheet.
+
+What the animation shows: <这个动作的内容，工具会从大小姐当初的动作描述里自动写好>
+
+Crisp chibi pixel art like the pose sheet, solid flat magenta (#FF00FF) background, no text, no grid lines, no frame borders, wide landscape image.
+```
+
+`<这个动作的内容>` 来自 `tools/gen_sprites.py` 里大小姐每个动作的描述，例如 `music`：「Standing full body facing the viewer, no desk. Animation: wearing big over-ear headphones, eyes closed, bobbing her head and swaying to music, small musical notes floating up.」大小姐自己的特征（橙发、向日葵、开衫）会自动换成通用说法。ChatGPT 网页用的 `PROMPT.txt` 把一组 8 个动作的这些内容合在一条消息里，并要求它每张图前先写出文件名。
+
+</details>
 
 ## 🖥️ 各平台的屏幕能力
 
