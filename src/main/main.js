@@ -39,6 +39,7 @@ const { Growth } = require('./growth')
 const { Agenda } = require('./agenda')
 const { Weather } = require('./weather')
 const { Updater } = require('./updater')
+const { SourceUpdater } = require('./source-update')
 const { StockWatch, normalizeSymbol, normalizeTimes } = require('./stocks')
 const { Blackboard, needsBoard, briefOf, patchFromResult } = require('./blackboard')
 const APP_VERSION = require('../../package.json').version
@@ -2825,7 +2826,9 @@ function analyzeStock(symbol) {
   return true
 }
 
-// ---------------------------------------------------------------- update check (GitHub Releases)
+// ---------------------------------------------------------------- update check (git remote or GitHub Releases)
+
+const fromSource = () => updater instanceof SourceUpdater
 
 const UPDATE_FIRST_MS = 60 * 1000 // first check about a minute after start
 const UPDATE_EVERY_MS = 12 * 3600e3
@@ -2847,13 +2850,83 @@ async function updateTick(now = Date.now()) {
 function maybeAnnounceUpdate(now = Date.now()) {
   const info = updater && updater.available
   if (!info || state.announcingUpdate || !userPresent() || !canInterrupt() || isBusy() || (brain && brain.isQuiet())) return false
-  if (!Updater.shouldNotify(info, store.get('update'), now)) return false
+  if (!updater.constructor.shouldNotify(info, store.get('update'), now)) return false
   announceUpdate(info)
   return true
 }
 
+/** The bubble for a source checkout: 更新并重启 (pull, rebuild, restart) · 跳过 · 以后再说. */
+async function announceSourceUpdate(info, { manual = false } = {}) {
+  state.announcingUpdate = true
+  try {
+    store.patch('update', { notifiedVersion: info.version })
+    once('gift', 2)
+    const notes = info.notes ? `\n${info.notes}` : ''
+    const c = await say(
+      T(`GitHub 上有 ${info.count} 个新提交（${updater.current} → ${info.version}）。${notes}`, `${info.count} new commit${info.count > 1 ? 's' : ''} on GitHub (${updater.current} → ${info.version}).${notes}`),
+      {
+        ttl: manual ? 60000 : 45000,
+        buttons: [
+          { id: 'get', label: T('更新并重启', 'Update & restart') },
+          { id: 'skip', label: T('跳过这次', 'Skip this one') },
+          { id: 'later', label: T('以后再说', 'Later') },
+        ],
+      },
+    )
+    if (c === REPLACED) return store.patch('update', { notifiedVersion: '' })
+    if (c === 'get') applySourceUpdate()
+    else if (c === 'skip') {
+      store.patch('update', { skipVersion: info.version })
+      say(T('知道了，这次先不更新。', "Fine, not this one."), { ttl: 2500 })
+    } else store.patch('update', { laterUntil: Date.now() + 24 * 3600e3 })
+    logActivity('update', `${info.version} → ${(T({ get: '更新', skip: '跳过', later: '以后再说' }, { get: 'update', skip: 'skip', later: 'later' }))[c] || T('没回应', 'no answer')}`)
+    broadcast()
+  } finally {
+    state.announcingUpdate = false
+  }
+}
+
+/** git pull, npm install when the dependencies changed, npm run install-app, then restart into the new build. */
+async function applySourceUpdate() {
+  if (!fromSource() || updater.updating) return false
+  const steps = {
+    pull: T('从 GitHub 拉取新提交…', 'Pulling the new commits from GitHub…'),
+    deps: T('依赖变了，npm install 中…', 'Dependencies changed: running npm install…'),
+    build: T(`重新构建并安装（npm run install-app），要几分钟。${P.me()}先忙着。`, "Rebuilding and installing (npm run install-app). It takes a few minutes."),
+  }
+  state.activity = 'typing'
+  refreshBase()
+  broadcast()
+  try {
+    const r = await updater.apply((step) => {
+      say(steps[step], { sticky: true })
+      broadcast()
+    })
+    store.patch('update', { laterUntil: 0, notifiedVersion: '', skipVersion: '' })
+    logActivity('update', T(`从源码更新：${r.from} → ${r.to}`, `Updated from source: ${r.from} → ${r.to}`))
+    once('cheer', 2)
+    say(T(`更新好了（${r.from} → ${r.to}），马上重启。`, `Updated (${r.from} → ${r.to}). Restarting now.`), { ttl: 5000 })
+    setTimeout(() => {
+      app.relaunch()
+      app.exit(0)
+    }, 3000)
+    return true
+  } catch (e) {
+    console.error('[update]', e.message)
+    logActivity('update', T(`更新失败：${short(e.message, 80)}`, `Update failed: ${short(e.message, 80)}`))
+    once('error', 2)
+    say(T(`更新失败了：${short(e.message, 100)}\n完整记录在 ${updater.logFile}`, `The update failed: ${short(e.message, 100)}\nFull log: ${updater.logFile}`), { ttl: 20000 })
+    return false
+  } finally {
+    state.activity = null
+    refreshBase()
+    broadcast()
+  }
+}
+
 /** The bubble: 去看看 (download / release page) · 跳过这个版本 · 以后再说. */
 async function announceUpdate(info, { manual = false } = {}) {
+  if (fromSource()) return announceSourceUpdate(info, { manual })
   state.announcingUpdate = true
   try {
     store.patch('update', { notifiedVersion: info.version })
@@ -2895,7 +2968,8 @@ async function checkUpdateNow() {
   store.patch('update', { checkedAt: updater.checkedAt, latest: updater.latest, error: updater.error })
   broadcast()
   if (info) announceUpdate(info, { manual: true })
-  else if (updater.error) say(T(`检查更新失败了（${short(updater.error, 30)}）。等下再试试。`, `Update check failed (${short(updater.error, 30)}). Try again later.`), { ttl: 4000 })
+  else if (updater.error) say(T(`检查更新失败了（${short(updater.error, 60)}）。等下再试试。`, `Update check failed (${short(updater.error, 60)}). Try again later.`), { ttl: 6000 })
+  else if (fromSource()) say(T(`GitHub 上没有新提交，现在就是最新的 ${updater.current}。和${P.me()}一样，一直很新。`, `No new commits on GitHub: ${updater.current} is the latest. Always fresh, just like me.`), { ttl: 3500 })
   else say(T(`已经是最新版本 v${updater.current} 了。和${P.me()}一样，一直很新。`, `Already on the latest version, v${updater.current}. Always fresh, just like me.`), { ttl: 3000 })
   return info
 }
@@ -3075,7 +3149,14 @@ function snapshot() {
     weather: weather ? weather.line() : '',
     agendaRunning: agenda ? agenda.running : null,
     version: APP_VERSION,
-    update: { ...store.get('update'), available: updater && updater.available ? updater.available.version : '' },
+    update: {
+      ...store.get('update'),
+      available: updater && updater.available ? updater.available.version : '',
+      source: fromSource(),
+      current: updater ? updater.current : '',
+      count: updater && updater.available ? updater.available.count || 0 : 0,
+      updating: !!(updater && updater.updating),
+    },
     todos: store.get('todos'),
     reminders: store.get('reminders'),
     tasks: store.get('tasks'),
@@ -3688,7 +3769,8 @@ if (!app.requestSingleInstanceLock()) {
     applyCharacter()
     growth = new Growth(store)
     weather = new Weather(() => S().weatherCity)
-    updater = new Updater({ current: APP_VERSION })
+    // Built from a git checkout (npm run install-app): updates are new commits on its GitHub remote.
+    updater = SourceUpdater.load(app.getAppPath(), { logFile: path.join(app.getPath('userData'), 'update.log') }) || new Updater({ current: APP_VERSION })
     stocks = new StockWatch({ file: path.join(app.getPath('userData'), 'stocks.json'), fetch: stockFetch(), settings: S })
     ensureStartMenuShortcut()
     ensureAgent()

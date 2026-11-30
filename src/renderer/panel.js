@@ -328,9 +328,11 @@ function render() {
   renderGrowth()
   $('#weather-state').textContent = snap.weather ? T(`现在：${snap.weather}`, `Now: ${snap.weather}`) : snap.settings.weatherCity ? T('还没拿到天气（检查城市名或网络）', 'No weather yet (check the city name or network)') : ''
   const u = snap.update || {}
-  $('#update-state').textContent =
-    T(`当前版本 v${snap.version || '?'}`, `Version v${snap.version || '?'}`) +
-    (u.available ? T(` · 🎁 新版本 v${u.available} 可以下载`, ` · 🎁 v${u.available} available to download`) : u.checkedAt ? (u.error ? T(` · 上次检查失败（${u.error}）`, ` · last check failed (${u.error})`) : T(` · 已是最新（${fmt(u.checkedAt)} 检查）`, ` · up to date (checked ${fmt(u.checkedAt)})`)) : '')
+  const checked = u.checkedAt ? (u.error ? T(` · 上次检查失败（${u.error}）`, ` · last check failed (${u.error})`) : T(` · 已是最新（${fmt(u.checkedAt)} 检查）`, ` · up to date (checked ${fmt(u.checkedAt)})`)) : ''
+  $('#update-state').textContent = u.source
+    ? T(`v${snap.version || '?'} · 源码提交 ${u.current}`, `v${snap.version || '?'} · source commit ${u.current}`) +
+      (u.updating ? T(' · ⏳ 正在更新…', ' · ⏳ updating…') : u.available ? T(` · 🎁 GitHub 上有 ${u.count} 个新提交`, ` · 🎁 ${u.count} new commit(s) on GitHub`) : checked)
+    : T(`当前版本 v${snap.version || '?'}`, `Version v${snap.version || '?'}`) + (u.available ? T(` · 🎁 新版本 v${u.available} 可以下载`, ` · 🎁 v${u.available} available to download`) : checked)
   renderSettings()
   refreshStocks()
   $('#note-post').textContent = snap.noteOpen ? T('📌 便签已贴出', '📌 Note is up') : T('📌 贴到桌面', '📌 Put on desktop')

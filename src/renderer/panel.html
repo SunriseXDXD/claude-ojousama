@@ -347,7 +347,7 @@
           <div class="row"><input data-key="weatherCity" placeholder="例如：Shanghai 或 上海" /><button type="button" id="weather-refresh">刷新</button></div>
         </label>
         <p id="weather-state" class="muted"></p>
-        <label class="check"><input data-key="updateCheck" type="checkbox" />有新版本时告诉我（只查 GitHub Releases，不会自动下载）</label>
+        <label class="check"><input data-key="updateCheck" type="checkbox" />有新版本时告诉我（从源码安装的检查 GitHub 上的新提交，一键拉取并重新构建；下载的安装包检查 GitHub Releases）</label>
         <div class="row"><span id="update-state" class="muted grow"></span><button type="button" id="update-check">检查更新</button></div>
         <div class="backend-fields" data-backend="claude">
         <label>看屏和后台任务的模型<input data-key="claudeGlanceModel" list="claude-models" placeholder="留空跟随聊天模型（例如 haiku 更快更省）" /></label>

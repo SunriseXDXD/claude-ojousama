@@ -31,6 +31,26 @@ function deliverArchives(output, destination) {
   return copied
 }
 
+/** Where this build comes from, packaged as build-info.json: the app updates itself from this checkout. */
+function writeBuildInfo(root = ROOT, { env = process.env, execPath = process.execPath } = {}) {
+  const git = (...args) => {
+    const r = spawnSync('git', args, { cwd: root, encoding: 'utf8' })
+    return r.status === 0 ? r.stdout.trim() : ''
+  }
+  const commit = fs.existsSync(path.join(root, '.git')) ? git('rev-parse', 'HEAD') : ''
+  const info = {
+    source: commit ? root : null,
+    commit,
+    branch: commit ? git('rev-parse', '--abbrev-ref', 'HEAD') : '',
+    upstream: commit ? git('rev-parse', '--abbrev-ref', '--symbolic-full-name', '@{u}') : '',
+    node: execPath,
+    npm: env.npm_execpath || '',
+    builtAt: new Date().toISOString(),
+  }
+  fs.writeFileSync(path.join(root, 'build-info.json'), JSON.stringify(info, null, 2) + '\n')
+  return info
+}
+
 function run(executable, args, env) {
   const result = spawnSync(executable, args, { cwd: ROOT, stdio: 'inherit', env })
   if (result.error) throw result.error
@@ -41,6 +61,7 @@ function buildApp({ dir = false, args = [] } = {}) {
   const output = buildOutput()
   const env = { ...process.env, CSC_IDENTITY_AUTO_DISCOVERY: 'false' }
   delete env.ELECTRON_RUN_AS_NODE
+  writeBuildInfo()
   run(process.execPath, [path.join(__dirname, 'build-screen-helper.js')], env)
   run(process.execPath, [require.resolve('electron-builder/cli.js'), ...builderArguments(output, { dir, args })], env)
   if (process.platform === 'darwin' && dir) {
@@ -57,4 +78,4 @@ if (require.main === module) {
   const args = process.argv.slice(2)
   try { buildApp({ dir: args.includes('--dir'), args: args.filter((arg) => arg !== '--dir') }) } catch (error) { console.error(error.message); process.exitCode = 1 }
 }
-module.exports = { buildOutput, packagePath, builderArguments, deliverArchives, buildApp }
+module.exports = { buildOutput, packagePath, builderArguments, deliverArchives, buildApp, writeBuildInfo }

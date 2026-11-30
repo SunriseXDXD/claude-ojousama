@@ -1,6 +1,8 @@
 # dependencies / runtime
 node_modules/
 dist/
+# where the local build came from (tools/build-app.js); packaged into the app
+build-info.json
 src/main/platform/bin/
 __pycache__/
 

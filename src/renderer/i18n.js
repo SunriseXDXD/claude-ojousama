@@ -197,7 +197,7 @@ const EN = {
   '所在城市（用于天气和带伞提醒；留空不联网查天气）': 'Your city (for weather and umbrella reminders; empty = no weather lookups)',
   '例如：Shanghai 或 上海': 'e.g. London',
   刷新: 'Refresh',
-  '有新版本时告诉我（只查 GitHub Releases，不会自动下载）': "Tell me about new versions (checks GitHub Releases only; never downloads on its own)",
+  '有新版本时告诉我（从源码安装的检查 GitHub 上的新提交，一键拉取并重新构建；下载的安装包检查 GitHub Releases）': 'Tell me about new versions (source installs check GitHub for new commits and pull and rebuild in one click; downloaded installers check GitHub Releases)',
   检查更新: 'Check for updates',
   看屏和后台任务的模型: 'Model for screen looks and background jobs',
   '留空跟随聊天模型（例如 haiku 更快更省）': 'Empty = same as chat (e.g. haiku is faster and cheaper)',

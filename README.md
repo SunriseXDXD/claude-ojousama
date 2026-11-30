@@ -70,7 +70,7 @@ npm run install-app      # 构建并安装到当前用户目录，然后启动
 ### 更新与开发
 
 - 安装包：她会在气泡里提醒新版本，点「去下载」即可。
-- 源码：`git pull && npm install && npm run install-app`。从很早的版本升级时，旧的后端设置会被清理、改用 Claude Code：对话记录、待办、记忆都保留，权限和工作目录不变。
+- 源码安装（`npm run install-app`）：她会检查这个仓库在 GitHub 上跟踪的分支（`git fetch`，比如 `origin/main`）有没有比当前构建更新的提交。有的话在气泡里告诉你，点「更新并重启」她就自己 `git pull --ff-only`、依赖有变化时 `npm install`、再 `npm run install-app` 重新构建安装，然后重启成新版本。过程记录在用户数据目录的 `update.log` 里。本地有没推送的提交、和 GitHub 分叉时不会强行合并，会告诉你失败原因。手动更新也可以：`git pull && npm install && npm run install-app`。从很早的版本升级时，旧的后端设置会被清理、改用 Claude Code：对话记录、待办、记忆都保留，权限和工作目录不变。
 - 开发时 `npm start` 直接从源码运行，不用安装（Windows 也可以双击 `start-pet.cmd`）。源码运行时，macOS 可能要求给启动它的终端或 IDE 授权屏幕录制。
 
 ---
@@ -340,7 +340,7 @@ Crisp chibi pixel art like the pose sheet, solid flat magenta (#FF00FF) backgrou
 - **主动行为权限**：看屏幕、搬文件、整理下载、跟进目标、贴便签、打开网页、后台自主任务，每一项都能设为「自动 / 先问我 / 禁止」。
 - **后台任务**：每天最多几次（0 = 不做）、要不要今日简报、要不要在你离开时巡检工作目录。
 - **所在城市**：填了才会查天气，留空不联网。
-- **检查更新**：默认开启。启动约 1 分钟后和之后每 12 小时查一次 GitHub Releases；有新版本时她会说一次，可以「去下载」「跳过这个版本」或「以后再说」（隔一天再提）。只负责提醒和打开下载链接，不会自动下载或安装。设置页也能看当前版本、立即检查。
+- **检查更新**：默认开启。启动约 1 分钟后和之后每 12 小时查一次。用 `npm run install-app` 从源码装的，查的是源码仓库在 GitHub 上的新提交，「更新并重启」会拉取、重新构建并安装（见「[更新与开发](#更新与开发)」）；下载安装包装的，查的是 GitHub Releases，只负责提醒和打开下载链接，不会自动下载或安装。有更新时她会说一次，可以更新、跳过或「以后再说」（隔一天再提）。设置页也能看当前版本（源码安装还会显示提交号）、立即检查。
 - **从不看的窗口**：默认排除密码管理器、网银支付、无痕窗口和聊天软件，可以自己增删。
 - **看屏和后台任务用的模型**：可以给看屏和她自己发起的后台任务（整理记忆、简报、巡检、小技巧、小结）单独选一个更快的模型（比如 `haiku`）或更低的推理强度，让她反应更快、更省 token。
 - **Agent 权限**：只读 / 工作区可写 / 完全访问，各自能做什么见「工作原理」。
@@ -466,7 +466,7 @@ node tools/cdp.js "__pet.lookNow()"   # 在运行中的应用里执行调试命�
 <details>
 <summary><b>English</b></summary>
 
-Install a platform build from GitHub Releases, or from source with Node.js 22.12+: `npm install`, then on macOS `npm run setup-signing` once (a local self-signed identity, so Screen Recording permission survives rebuilds; ad-hoc signatures change with every build), then `npm run install-app`. Pick an AI core and sign in to it first: Claude Code (run `claude` once; tested 2.1.318), Codex (`npm i -g @openai/codex`, `codex login` with ChatGPT or an API key) or DeepSeek Harness (the desktop app, or `npm i -g @deepseek-ai/dsh` with Node.js 24.9+ and `DEEPSEEK_API_KEY` in `~/.dsh/.env`). On first launch, double-click her for the control panel and choose the core under Settings → AI core; on macOS allow Screen Recording when System Settings opens. Building the macOS helper from source requires Xcode Command Line Tools; prebuilt apps bundle it. macOS packages use ad-hoc signing and are not notarized; Windows packages are unsigned.
+Install a platform build from GitHub Releases, or from source with Node.js 22.12+: `npm install`, then on macOS `npm run setup-signing` once (a local self-signed identity, so Screen Recording permission survives rebuilds; ad-hoc signatures change with every build), then `npm run install-app`. A source install checks the checkout's GitHub branch for new commits; "Update & restart" runs `git pull --ff-only`, `npm install` when dependencies changed and `npm run install-app`, then restarts (log: `update.log` in the user data folder). Pick an AI core and sign in to it first: Claude Code (run `claude` once; tested 2.1.318), Codex (`npm i -g @openai/codex`, `codex login` with ChatGPT or an API key) or DeepSeek Harness (the desktop app, or `npm i -g @deepseek-ai/dsh` with Node.js 24.9+ and `DEEPSEEK_API_KEY` in `~/.dsh/.env`). On first launch, double-click her for the control panel and choose the core under Settings → AI core; on macOS allow Screen Recording when System Settings opens. Building the macOS helper from source requires Xcode Command Line Tools; prebuilt apps bundle it. macOS packages use ad-hoc signing and are not notarized; Windows packages are unsigned.
 
 **Claude Ojousama** is a pixel-art desktop companion for Windows, macOS and Linux: an orange-haired programmer girl with a sunflower hair clip and a tiny CRT computer, living on your taskbar. She is a tsundere young lady who plays it cool: she grumbles that it is too much trouble, then does the job quickly and well. She runs on Claude Code (each turn is one headless `claude -p` run with stream-json input and output). Switch the AI core to Codex or DeepSeek Harness and the companion changes with it: the gentle ChatGPT Dragon, a white dragon big sister, or the DeepSeek Whale, a blue whale maid who lives on free rice and tokens. Each core keeps its own chat history and session; todos, memories and growth are shared. Native macOS helpers are bundled in distributables; Linux X11 uses Python 3/libX11 with optional Tesseract. Wayland uses user-selected screen sharing and does not expose global window observation. See the platform table above for limits and required permissions.
 
