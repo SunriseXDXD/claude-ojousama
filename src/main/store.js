@@ -66,7 +66,8 @@ const DEFAULTS = {
   growth: { xp: 0, level: 1, notes: [], diary: [], insights: [], learned: [], lastReflectAt: 0, reflectCursor: 0, reflectDay: '', reflectsToday: 0, lastBriefDay: '', lastPulseDay: '', lastTipDay: '', agendaDay: '', agendaRuns: 0 },
   stats: {}, // help kind -> { offered, accepted, declined, ignored }
   inbox: [], // suggestions waiting to be shown once
-  chat: { sessionId: null, messages: [] },
+  chat: { sessionId: null, messages: [] }, // the current AI core's conversation
+  chats: {}, // the other AI cores' conversations, by backend id, while they wait to be switched back to
   note: { pinned: true },
   watch: { seen: {}, pending: {} },
   tidyLog: { at: 0, moves: [], dirs: [] },

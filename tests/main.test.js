@@ -67,12 +67,13 @@ vm.createContext(context)
 vm.runInContext(source + `
 globalThis.testMain = {
   startRun, snapshot, glance, setSettings, refreshScreenCapabilities, createPetWindow, togglePet,
+  chatTurn, swapChat,
   state, controller, currentBase, heldEmotion, holdEmotion, endHeld, reactionFor, runActions, say, toBoard,
   setBoard(b) { board = b },
   initialize(data, sense) {
     store = { get: k => data[k], set: (k,v) => data[k]=v, patch: (k,p) => data[k]={...data[k],...p} };
     screenSense = sense;
-    growth = { retrieve:()=>[], level:()=>1, data:{notes:[]}, prefsLine:()=>'', view:()=>({}) };
+    growth = { retrieve:()=>[], level:()=>1, data:{notes:[]}, prefsLine:()=>'', view:()=>({}), addXp:()=>({}) };
     petWin = new BrowserWindow({});
     tray = {setContextMenu(){},setToolTip(){}};
   }
@@ -191,6 +192,23 @@ main.initialize(data, sense)
   assert.equal(desktopMode('linux',{WAYLAND_DISPLAY:'wayland-0'}).floating,false)
   assert.equal(desktopMode('linux',{DISPLAY:':0'}).floating,true)
   assert.equal(desktopMode('darwin',{}).floating,true)
+  // Each AI core keeps its own conversation; a reply still running when she is swapped lands nowhere.
+  data.chat = { sessionId: 'claude:old', messages: [{ role: 'user', text: '给 Claude 的话', ts: 1 }] }
+  data.chats = {}
+  const pending = main.chatTurn({ text: '还在回答的问题' })
+  main.swapChat('claude', 'codex')
+  await pending
+  assert.equal(JSON.stringify(data.chat), JSON.stringify({ sessionId: null, messages: [] }), 'Codex starts with her own empty chat, without the late Claude reply')
+  assert.equal(data.chats.claude.messages.map((m) => m.text).join('|'), '给 Claude 的话|还在回答的问题', "Claude's chat is put away, without the reply that came back after the swap")
+  assert.equal(data.chats.claude.sessionId, 'claude:old')
+  data.chat.messages.push({ role: 'user', text: '给龙娘的话', ts: 2 })
+  main.swapChat('codex', 'claude')
+  assert.equal(data.chat.messages[0].text, '给 Claude 的话', "switching back brings Claude's chat back")
+  assert.equal(data.chats.codex.messages[0].text, '给龙娘的话')
+  assert.equal(data.chats.claude, undefined, 'the current chat is not kept twice')
+  main.swapChat('claude', 'dsh')
+  main.swapChat('dsh', 'claude')
+  assert.equal(data.chats.dsh, undefined, 'an untouched chat leaves nothing behind')
   main.createPetWindow()
   let closePrevented=false
   lastWindow.emit('close',{preventDefault(){closePrevented=true}})
@@ -217,5 +235,5 @@ main.initialize(data, sense)
     setAutoStart({isPackaged:false,setLoginItemSettings:settings=>login.push(settings)},true,'/source',{platform:'darwin',executable:'/Electron'})
     assert.deepEqual(login,[{openAtLogin:true,path:'/Electron',args:['/source']}])
   } finally { fs.rmSync(startupDir,{recursive:true,force:true}) }
-  console.log('PASS main Claude backend, manual-image, capability, held-feeling, blackboard and desktop-mode integration')
+  console.log('PASS main Claude backend, manual-image, capability, held-feeling, blackboard, per-core chat and desktop-mode integration')
 })().catch(error => { console.error(error); process.exitCode=1 })

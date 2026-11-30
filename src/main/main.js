@@ -143,6 +143,7 @@ const state = {
   activity: null, // thinking | typing while a chat run is active
   chatRun: null,
   chatQueue: [],
+  chatEpoch: 0, // bumped when the conversation is swapped out, so a reply still running can't land in the next one
   remarkRun: null,
   pomodoro: null,
   scripted: false, // prank / trip / wander in progress
@@ -1053,6 +1054,7 @@ async function chatTurn(job) {
   refreshBase()
   say(T(`嗯……${P.me()}想想。`, 'Hmm… let me think.'), { sticky: true })
   const chatState = store.get('chat')
+  const epoch = state.chatEpoch
   const turn = (state.turn = { id: uid('bd'), title: short(String(job.display || job.text).replace(/\s+/g, ' '), 22), text: '', diffs: [] })
   let res
   const seen = seenForChat(chatState.sessionId)
@@ -1071,6 +1073,15 @@ async function chatTurn(job) {
     res = { ok: false, error: e.message }
   }
   chip(null)
+  if (epoch !== state.chatEpoch) {
+    // Cancelled by a new conversation or another AI core: this reply belongs to neither.
+    state.chatRun = null
+    state.activity = null
+    state.turn = null
+    refreshBase()
+    if (board) board.settle(turn.id)
+    return
+  }
   if (res.sessionId) store.patch('chat', { sessionId: res.sessionId })
   if (res.ok && res.sessionId) {
     // This session has them now: not again, and its copy of the picture is no longer needed.
@@ -1133,6 +1144,7 @@ function cancelChat() {
 
 function newSession() {
   cancelChat()
+  state.chatEpoch++
   store.patch('chat', { sessionId: null, messages: [] })
   broadcast(['chat'])
   say(T(`……好吧，重新开始。之前的话${P.me()}就当没听过。`, "…Fine, a fresh start. I'll pretend I never heard any of that."), { ttl: 3000 })
@@ -3172,6 +3184,22 @@ function applyCharacter() {
 }
 
 /** Settings switched the AI core: another girl moves in. */
+/** Each AI core keeps its own conversation: put the current one away and bring back the new core's. */
+function swapChat(from, to) {
+  if (from === to) return
+  cancelChat()
+  state.chatEpoch++
+  const chats = { ...(store.get('chats') || {}) }
+  const current = store.get('chat')
+  if (current && (current.messages.length || current.sessionId)) chats[from] = current
+  else delete chats[from]
+  const next = chats[to] || { sessionId: null, messages: [] }
+  delete chats[to]
+  store.set('chats', chats)
+  store.set('chat', next)
+  broadcast(['chat'])
+}
+
 function switchCharacter() {
   const before = P.character().id
   applyCharacter()
@@ -3236,7 +3264,10 @@ function setSettings(partial) {
   if (partial.autoStart != null && partial.autoStart !== before.autoStart) setAutoStart(app, !!partial.autoStart, path.resolve(ROOT))
   const s = store.patch('settings', partial)
   if (s.scale !== before.scale) resizePet()
-  if (s.backend !== before.backend) switchCharacter() // another AI core is another girl
+  if (s.backend !== before.backend) {
+    swapChat(before.backend, s.backend) // her own conversation, not the last core's
+    switchCharacter() // another AI core is another girl
+  }
   if (s.backend !== before.backend || s.claudeExe !== before.claudeExe || s.codexExe !== before.codexExe || s.dshExe !== before.dshExe) agentFor = '' // look again right away
   if (s.hotkey !== before.hotkey) registerHotkey()
   if (s.showOverFullscreen !== before.showOverFullscreen) applyFullscreenLayer()
