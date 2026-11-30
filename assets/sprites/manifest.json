@@ -4,7 +4,7 @@
     "idle": {
       "file": "idle.png",
       "frames": 4,
-      "w": 107,
+      "w": 105,
       "h": 100,
       "fps": 3,
       "loop": true
@@ -36,7 +36,7 @@
     "error": {
       "file": "error.png",
       "frames": 4,
-      "w": 107,
+      "w": 104,
       "h": 95,
       "fps": 6,
       "loop": true
@@ -60,7 +60,7 @@
     "walk": {
       "file": "walk.png",
       "frames": 4,
-      "w": 107,
+      "w": 91,
       "h": 119,
       "fps": 7,
       "loop": true
@@ -68,7 +68,7 @@
     "drag": {
       "file": "drag.png",
       "frames": 4,
-      "w": 107,
+      "w": 109,
       "h": 111,
       "fps": 5,
       "loop": true,
@@ -82,7 +82,7 @@
     "dangle": {
       "file": "dangle.png",
       "frames": 4,
-      "w": 107,
+      "w": 102,
       "h": 124,
       "fps": 7,
       "loop": true
@@ -107,7 +107,7 @@
     "look": {
       "file": "look.png",
       "frames": 4,
-      "w": 107,
+      "w": 103,
       "h": 98,
       "fps": 4,
       "loop": true
@@ -115,7 +115,7 @@
     "magnify": {
       "file": "magnify.png",
       "frames": 4,
-      "w": 107,
+      "w": 100,
       "h": 124,
       "fps": 4,
       "loop": true
@@ -123,7 +123,7 @@
     "stretch": {
       "file": "stretch.png",
       "frames": 4,
-      "w": 89,
+      "w": 91,
       "h": 128,
       "fps": 3,
       "loop": true
@@ -131,7 +131,7 @@
     "water": {
       "file": "water.png",
       "frames": 4,
-      "w": 107,
+      "w": 93,
       "h": 125,
       "fps": 4,
       "loop": true
@@ -155,7 +155,7 @@
     "giggle": {
       "file": "giggle.png",
       "frames": 4,
-      "w": 95,
+      "w": 94,
       "h": 125,
       "fps": 6,
       "loop": true
@@ -163,7 +163,7 @@
     "point": {
       "file": "point.png",
       "frames": 4,
-      "w": 107,
+      "w": 100,
       "h": 124,
       "fps": 4,
       "loop": true
@@ -180,7 +180,7 @@
     "yawn": {
       "file": "yawn.png",
       "frames": 4,
-      "w": 105,
+      "w": 106,
       "h": 102,
       "fps": 3,
       "loop": true
@@ -188,7 +188,7 @@
     "sulk": {
       "file": "sulk.png",
       "frames": 4,
-      "w": 95,
+      "w": 94,
       "h": 124,
       "fps": 4,
       "loop": true
@@ -196,7 +196,7 @@
     "cheer": {
       "file": "cheer.png",
       "frames": 4,
-      "w": 98,
+      "w": 97,
       "h": 124,
       "fps": 6,
       "loop": true
@@ -212,7 +212,7 @@
     "music": {
       "file": "music.png",
       "frames": 4,
-      "w": 99,
+      "w": 95,
       "h": 123,
       "fps": 5,
       "loop": true
@@ -236,7 +236,7 @@
     "phone": {
       "file": "phone.png",
       "frames": 4,
-      "w": 107,
+      "w": 112,
       "h": 129,
       "fps": 3,
       "loop": true
@@ -244,7 +244,7 @@
     "clean": {
       "file": "clean.png",
       "frames": 4,
-      "w": 107,
+      "w": 106,
       "h": 112,
       "fps": 6,
       "loop": true
@@ -276,7 +276,7 @@
     "confused": {
       "file": "confused.png",
       "frames": 4,
-      "w": 107,
+      "w": 95,
       "h": 126,
       "fps": 3,
       "loop": true
@@ -284,7 +284,7 @@
     "shy": {
       "file": "shy.png",
       "frames": 4,
-      "w": 93,
+      "w": 94,
       "h": 131,
       "fps": 4,
       "loop": true
@@ -292,7 +292,7 @@
     "dizzy": {
       "file": "dizzy.png",
       "frames": 4,
-      "w": 101,
+      "w": 99,
       "h": 131,
       "fps": 5,
       "loop": true
@@ -308,7 +308,7 @@
     "laugh": {
       "file": "laugh.png",
       "frames": 4,
-      "w": 107,
+      "w": 106,
       "h": 127,
       "fps": 6,
       "loop": true
@@ -324,25 +324,25 @@
     "sign": {
       "file": "sign.png",
       "frames": 4,
-      "w": 102,
+      "w": 98,
       "h": 129,
       "fps": 2,
       "loop": true,
       "boards": [
         {
-          "x": 35,
+          "x": 31,
           "y": 59,
           "w": 45,
           "h": 20
         },
         {
-          "x": 33,
+          "x": 31,
           "y": 59,
           "w": 46,
           "h": 20
         },
         {
-          "x": 32,
+          "x": 30,
           "y": 59,
           "w": 46,
           "h": 20
@@ -358,7 +358,7 @@
     "gift": {
       "file": "gift.png",
       "frames": 4,
-      "w": 103,
+      "w": 101,
       "h": 131,
       "fps": 3,
       "loop": true
@@ -374,7 +374,7 @@
     "run": {
       "file": "run.png",
       "frames": 4,
-      "w": 99,
+      "w": 98,
       "h": 113,
       "fps": 9,
       "loop": true
@@ -398,7 +398,7 @@
     "pet": {
       "file": "pet.png",
       "frames": 4,
-      "w": 107,
+      "w": 105,
       "h": 106,
       "fps": 3,
       "loop": true

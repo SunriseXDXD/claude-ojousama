@@ -12,6 +12,10 @@ reads assets/characters/<id>/raw/*.png (from tools/gen_character_sprites.py, or 
 Codex run, "whale_07_sit.png"), keys out a
 flat background, sizes them to Claude's desk scene and writes assets/characters/<id>/sprites/ plus
 head.png and tray.png cut from the wave frame. Animations without a sheet yet keep showing Claude's.
+
+Frames drawn slightly off their cells drift sideways, which plays as shaking; processing lines up the
+frames of in-place animations automatically. To steady strips that are already built:
+  python3 tools/process_sprites.py --stabilize assets/sprites assets/characters/dragon/sprites
 """
 import json
 import os
@@ -198,6 +202,136 @@ def apply_palette(arr, pal):
     return out
 
 
+# These move sideways on purpose (rolling, dancing, swinging, a spell or an umbrella swaying); the rest are
+# drawn in place, so any sideways drift between their frames is a cutting artefact that reads as shaking.
+MOVES_SIDEWAYS = {"tumble", "dance", "dangle", "magic", "umbrella"}
+
+
+def _shifted(m, dx):
+    out = np.zeros_like(m)
+    if dx > 0:
+        out[:, dx:] = m[:, :-dx]
+    elif dx < 0:
+        out[:, :dx] = m[:, -dx:]
+    else:
+        out[:] = m
+    return out
+
+
+def frame_shifts(frames, reach=16):
+    """How far to move each frame sideways so it lines up with the first. Head, torso and legs each vote
+    (by best overlap) and the middle vote wins, so one moving part (a waving arm, kicking legs, a tilted
+    head) can't drag the rest along. Also returns how well the whole frames match afterwards."""
+    masks = [f[..., 3] > 0 for f in frames]
+    rows = np.nonzero(np.any([m.any(axis=1) for m in masks], axis=0))[0]
+    if not len(rows):
+        return [0] * len(frames), 0.0
+    top, bottom = rows.min(), rows.max() + 1
+    cuts = [top + (bottom - top) * k // 3 for k in range(4)]
+    iou = lambda a, b: (a & b).sum() / max(1, (a | b).sum())  # noqa: E731
+
+    def best(ref, m):
+        return max(range(-reach, reach + 1), key=lambda dx: (iou(ref, _shifted(m, dx)), -abs(dx)))
+
+    shifts, worst = [0], 1.0
+    for m in masks[1:]:
+        votes = [best(masks[0][a:b], m[a:b]) for a, b in zip(cuts, cuts[1:]) if masks[0][a:b].sum() > 20]
+        dx = int(np.median(votes)) if votes else 0
+        shifts.append(dx)
+        worst = min(worst, iou(masks[0], _shifted(m, dx)))
+    return shifts, worst
+
+
+def drop_edge_bits(frame, share=0.02):
+    """Remove thin loose slivers on a side edge: bits of the neighbouring frame caught by the cut, which
+    blink on and off as the animation plays. Bits attached to her, sparkles and stars stay."""
+    from collections import deque
+
+    op = frame[..., 3] > 0
+    h, w = op.shape
+    seen = np.zeros_like(op)
+    parts = []
+    for y0, x0 in zip(*np.nonzero(op)):
+        if seen[y0, x0]:
+            continue
+        seen[y0, x0] = True
+        q, pts = deque([(y0, x0)]), []
+        while q:
+            y, x = q.popleft()
+            pts.append((y, x))
+            for ny in (y - 1, y, y + 1):
+                for nx in (x - 1, x, x + 1):
+                    if 0 <= ny < h and 0 <= nx < w and op[ny, nx] and not seen[ny, nx]:
+                        seen[ny, nx] = True
+                        q.append((ny, nx))
+        parts.append(pts)
+    if len(parts) < 2:
+        return frame, False
+    total = int(op.sum())
+    biggest = max(len(p) for p in parts)
+    out, changed = frame, False
+    for pts in parts:
+        xs = [x for _, x in pts]
+        ys = [y for y, _ in pts]
+        wide, tall = max(xs) - min(xs) + 1, max(ys) - min(ys) + 1
+        # A cut-off sliver is a thin upright strip (hair sliced by the cut); sparkles and stars are roughly square.
+        sliver = wide <= 4 and tall >= 2 * wide
+        if sliver and len(pts) < biggest and len(pts) < total * share and (min(xs) == 0 or max(xs) == w - 1):
+            if not changed:
+                out, changed = frame.copy(), True
+            for y, x in pts:
+                out[y, x] = 0
+    return out, changed
+
+
+def stabilize(name, frames):
+    """Frames of an in-place animation, moved so they don't drift, without slivers of their neighbours
+    (equal-size frames in, equal-size frames out). Returns the frames and the shifts (None if unchanged)."""
+    if len(frames) < 2:
+        return frames, None
+    cleaned = [drop_edge_bits(f) for f in frames]
+    frames, trimmed = [f for f, _ in cleaned], any(c for _, c in cleaned)
+    shifts, match = ([0] * len(frames), 1.0) if name in MOVES_SIDEWAYS else frame_shifts(frames)
+    if match < 0.5:
+        shifts = [0] * len(frames)  # too different to line up safely
+    if not any(shifts) and not trimmed:
+        return frames, None
+    lo, hi = min(shifts), max(shifts)
+    h, w, _ = frames[0].shape
+    placed = []
+    for f, dx in zip(frames, shifts):
+        out = np.zeros((h, w + hi - lo, 4), np.uint8)
+        out[:, dx - lo : dx - lo + w] = f
+        placed.append(out)
+    cols = np.nonzero(np.any([p[..., 3].any(axis=0) for p in placed], axis=0))[0]
+    return [p[:, cols.min() : cols.max() + 1] for p in placed], shifts
+
+
+def stabilize_dir(folder):
+    """Fix drifting frames in finished strips (assets/sprites or assets/characters/<id>/sprites)."""
+    man_path = os.path.join(folder, "manifest.json")
+    with open(man_path, encoding="utf8") as fh_:
+        manifest = json.load(fh_)
+    fixed = []
+    for name, entry in manifest["anims"].items():
+        strip = np.array(Image.open(os.path.join(folder, entry["file"])).convert("RGBA"))
+        fw = entry["w"]
+        frames = [strip[:, i * fw : (i + 1) * fw] for i in range(entry["frames"])]
+        frames, shifts = stabilize(name, frames)
+        if shifts is None:
+            continue
+        fw = frames[0].shape[1]
+        out = np.concatenate(frames, axis=1)
+        Image.fromarray(out, "RGBA").save(os.path.join(folder, entry["file"]))
+        entry["w"] = fw
+        if "boards" in entry:
+            entry["boards"] = board_rects(frames)
+        fixed.append(f"{name} {shifts}")
+    with open(man_path, "w", encoding="utf8") as fh_:
+        json.dump(manifest, fh_, indent=2)
+    print(f"{folder}: steadied {len(fixed)} animation(s)" + ("".join(f"\n  {x}" for x in fixed)))
+
+
 def rope_points(frames):
     """For the drag strip: y of the rope where it leaves the left edge, per frame."""
     pts = []
@@ -289,6 +423,7 @@ def add(names):
     for name, frames in staged.items():
         fps, loop, rel = ANIMS[name]
         frames = [apply_palette(f, pal) for f in frames]
+        frames, _ = stabilize(name, frames)
         fh = max(f.shape[0] for f in frames)
         fw = max(f.shape[1] for f in frames)
         strip = np.zeros((fh, fw * len(frames), 4), np.uint8)
@@ -396,6 +531,7 @@ def character(char, only):
     for name, frames in staged.items():
         fps, loop, rel = ANIMS[name]
         frames = [apply_palette(f, pal) for f in frames]
+        frames, _ = stabilize(name, frames)
         fh = max(f.shape[0] for f in frames)
         fw = max(f.shape[1] for f in frames)
         strip = np.zeros((fh, fw * len(frames), 4), np.uint8)
@@ -424,6 +560,10 @@ def character(char, only):
 
 
 def main():
+    if len(sys.argv) > 2 and sys.argv[1] == "--stabilize":
+        for folder in sys.argv[2:]:
+            stabilize_dir(folder)
+        return
     if len(sys.argv) > 2 and sys.argv[1] == "--char":
         return character(sys.argv[2], sys.argv[3:])
     if len(sys.argv) > 2 and sys.argv[1] == "--add":
@@ -450,6 +590,7 @@ def main():
     for name, frames in staged.items():
         fps, loop, rel = ANIMS[name]
         frames = [apply_palette(f, pal) for f in frames]
+        frames, _ = stabilize(name, frames)
         fh = max(f.shape[0] for f in frames)
         fw = max(f.shape[1] for f in frames)
         strip = np.zeros((fh, fw * len(frames), 4), np.uint8)

@@ -4,7 +4,7 @@
     "idle": {
       "file": "idle.png",
       "frames": 4,
-      "w": 100,
+      "w": 101,
       "h": 103,
       "fps": 3,
       "loop": true
@@ -12,7 +12,7 @@
     "typing": {
       "file": "typing.png",
       "frames": 4,
-      "w": 99,
+      "w": 98,
       "h": 100,
       "fps": 8,
       "loop": true
@@ -20,7 +20,7 @@
     "thinking": {
       "file": "thinking.png",
       "frames": 4,
-      "w": 94,
+      "w": 97,
       "h": 96,
       "fps": 3,
       "loop": true
@@ -28,7 +28,7 @@
     "sleep": {
       "file": "sleep.png",
       "frames": 4,
-      "w": 93,
+      "w": 94,
       "h": 88,
       "fps": 2,
       "loop": true
@@ -36,7 +36,7 @@
     "error": {
       "file": "error.png",
       "frames": 4,
-      "w": 100,
+      "w": 99,
       "h": 95,
       "fps": 6,
       "loop": true
@@ -44,7 +44,7 @@
     "happy": {
       "file": "happy.png",
       "frames": 4,
-      "w": 88,
+      "w": 89,
       "h": 120,
       "fps": 7,
       "loop": true
@@ -52,7 +52,7 @@
     "wave": {
       "file": "wave.png",
       "frames": 4,
-      "w": 91,
+      "w": 87,
       "h": 128,
       "fps": 5,
       "loop": true
@@ -60,7 +60,7 @@
     "walk": {
       "file": "walk.png",
       "frames": 4,
-      "w": 96,
+      "w": 87,
       "h": 113,
       "fps": 7,
       "loop": true
@@ -90,7 +90,7 @@
     "peek": {
       "file": "peek.png",
       "frames": 4,
-      "w": 43,
+      "w": 42,
       "h": 68,
       "fps": 3,
       "loop": false,
@@ -99,7 +99,7 @@
     "surprise": {
       "file": "surprise.png",
       "frames": 4,
-      "w": 95,
+      "w": 91,
       "h": 130,
       "fps": 5,
       "loop": false
@@ -107,7 +107,7 @@
     "look": {
       "file": "look.png",
       "frames": 4,
-      "w": 99,
+      "w": 103,
       "h": 98,
       "fps": 4,
       "loop": true
@@ -115,7 +115,7 @@
     "magnify": {
       "file": "magnify.png",
       "frames": 4,
-      "w": 98,
+      "w": 96,
       "h": 129,
       "fps": 4,
       "loop": true
@@ -123,7 +123,7 @@
     "stretch": {
       "file": "stretch.png",
       "frames": 4,
-      "w": 79,
+      "w": 77,
       "h": 128,
       "fps": 3,
       "loop": true
@@ -131,7 +131,7 @@
     "water": {
       "file": "water.png",
       "frames": 4,
-      "w": 96,
+      "w": 89,
       "h": 129,
       "fps": 4,
       "loop": true
@@ -139,7 +139,7 @@
     "read": {
       "file": "read.png",
       "frames": 4,
-      "w": 97,
+      "w": 96,
       "h": 101,
       "fps": 2,
       "loop": true
@@ -147,7 +147,7 @@
     "eat": {
       "file": "eat.png",
       "frames": 4,
-      "w": 86,
+      "w": 82,
       "h": 122,
       "fps": 5,
       "loop": true
@@ -155,7 +155,7 @@
     "giggle": {
       "file": "giggle.png",
       "frames": 4,
-      "w": 86,
+      "w": 83,
       "h": 120,
       "fps": 6,
       "loop": true
@@ -163,7 +163,7 @@
     "point": {
       "file": "point.png",
       "frames": 4,
-      "w": 97,
+      "w": 95,
       "h": 131,
       "fps": 4,
       "loop": true
@@ -171,7 +171,7 @@
     "sit": {
       "file": "sit.png",
       "frames": 4,
-      "w": 83,
+      "w": 79,
       "h": 129,
       "fps": 3,
       "loop": true,
@@ -180,7 +180,7 @@
     "yawn": {
       "file": "yawn.png",
       "frames": 4,
-      "w": 98,
+      "w": 99,
       "h": 103,
       "fps": 3,
       "loop": true
@@ -188,7 +188,7 @@
     "sulk": {
       "file": "sulk.png",
       "frames": 4,
-      "w": 88,
+      "w": 85,
       "h": 122,
       "fps": 4,
       "loop": true
@@ -196,7 +196,7 @@
     "cheer": {
       "file": "cheer.png",
       "frames": 4,
-      "w": 92,
+      "w": 90,
       "h": 121,
       "fps": 6,
       "loop": true
@@ -204,7 +204,7 @@
     "shush": {
       "file": "shush.png",
       "frames": 4,
-      "w": 89,
+      "w": 85,
       "h": 127,
       "fps": 3,
       "loop": true
@@ -212,7 +212,7 @@
     "music": {
       "file": "music.png",
       "frames": 4,
-      "w": 90,
+      "w": 88,
       "h": 123,
       "fps": 5,
       "loop": true
@@ -220,7 +220,7 @@
     "cry": {
       "file": "cry.png",
       "frames": 4,
-      "w": 86,
+      "w": 81,
       "h": 121,
       "fps": 5,
       "loop": true
@@ -228,7 +228,7 @@
     "nap": {
       "file": "nap.png",
       "frames": 4,
-      "w": 95,
+      "w": 98,
       "h": 93,
       "fps": 2,
       "loop": true
@@ -236,7 +236,7 @@
     "phone": {
       "file": "phone.png",
       "frames": 4,
-      "w": 92,
+      "w": 89,
       "h": 131,
       "fps": 3,
       "loop": true
@@ -244,7 +244,7 @@
     "clean": {
       "file": "clean.png",
       "frames": 4,
-      "w": 98,
+      "w": 96,
       "h": 109,
       "fps": 6,
       "loop": true
@@ -276,7 +276,7 @@
     "confused": {
       "file": "confused.png",
       "frames": 4,
-      "w": 94,
+      "w": 89,
       "h": 120,
       "fps": 3,
       "loop": true
@@ -284,7 +284,7 @@
     "shy": {
       "file": "shy.png",
       "frames": 4,
-      "w": 87,
+      "w": 83,
       "h": 135,
       "fps": 4,
       "loop": true
@@ -292,7 +292,7 @@
     "dizzy": {
       "file": "dizzy.png",
       "frames": 4,
-      "w": 92,
+      "w": 89,
       "h": 126,
       "fps": 5,
       "loop": true
@@ -316,7 +316,7 @@
     "thumbsup": {
       "file": "thumbsup.png",
       "frames": 4,
-      "w": 89,
+      "w": 88,
       "h": 130,
       "fps": 4,
       "loop": true
@@ -324,7 +324,7 @@
     "sign": {
       "file": "sign.png",
       "frames": 4,
-      "w": 95,
+      "w": 93,
       "h": 139,
       "fps": 2,
       "loop": true,
@@ -336,19 +336,19 @@
           "h": 19
         },
         {
-          "x": 28,
+          "x": 27,
           "y": 64,
           "w": 42,
           "h": 19
         },
         {
-          "x": 28,
+          "x": 27,
           "y": 64,
           "w": 43,
           "h": 19
         },
         {
-          "x": 29,
+          "x": 27,
           "y": 64,
           "w": 42,
           "h": 19
@@ -358,7 +358,7 @@
     "gift": {
       "file": "gift.png",
       "frames": 4,
-      "w": 96,
+      "w": 91,
       "h": 135,
       "fps": 3,
       "loop": true
@@ -366,7 +366,7 @@
     "squish": {
       "file": "squish.png",
       "frames": 4,
-      "w": 100,
+      "w": 103,
       "h": 95,
       "fps": 3,
       "loop": true
