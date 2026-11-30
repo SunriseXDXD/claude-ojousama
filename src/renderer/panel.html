@@ -15,6 +15,7 @@
       </div>
       <nav>
         <button data-tab="chat" class="active">聊天</button>
+        <button data-tab="artifacts">作品</button>
         <button data-tab="todos">待办</button>
         <button data-tab="goals">目标</button>
         <button data-tab="stocks">美股</button>
@@ -36,6 +37,22 @@
             <button id="chat-new">新对话</button>
           </div>
         </div>
+      </section>
+
+      <section id="tab-artifacts" class="tab">
+        <ul id="art-list" class="list art-list"></ul>
+        <div id="art-view" class="art-view" hidden>
+          <div class="row art-tools">
+            <b id="art-title" class="grow"></b>
+            <button type="button" id="art-board" title="放到黑板上">黑板</button>
+            <button type="button" id="art-browser" title="在浏览器里打开">浏览器</button>
+            <button type="button" id="art-copy" title="复制源码">复制</button>
+            <button type="button" id="art-save" title="另存为文件">另存为…</button>
+            <button type="button" id="art-del" title="删除这个作品">删除</button>
+          </div>
+          <iframe id="art-frame" sandbox="allow-scripts allow-popups" title="作品预览"></iframe>
+        </div>
+        <div id="art-empty" class="empty">还没有作品。让她做个网页、小工具、图表或文档试试，比如「做一个番茄钟网页」。</div>
       </section>
 
       <section id="tab-todos" class="tab">

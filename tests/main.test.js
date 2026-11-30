@@ -32,7 +32,7 @@ class FakeRun extends EventEmitter {
     super()
     this.options = options
     runs.push(this)
-    queueMicrotask(() => this.emit('done', { ok: true, final: '已看到测试画面', sessionId: 'test-thread' }))
+    queueMicrotask(() => this.emit('done', { ok: true, final: FakeRun.nextFinal || '已看到测试画面', sessionId: 'test-thread' }))
   }
   kill() { this.killed = true }
 }
@@ -68,6 +68,7 @@ vm.runInContext(source + `
 globalThis.testMain = {
   startRun, snapshot, glance, setSettings, refreshScreenCapabilities, createPetWindow, togglePet,
   chatTurn, swapChat,
+  setArtifacts(a) { artifacts = a },
   state, controller, currentBase, heldEmotion, holdEmotion, endHeld, reactionFor, runActions, say, toBoard,
   setBoard(b) { board = b },
   initialize(data, sense) {
@@ -209,6 +210,33 @@ main.initialize(data, sense)
   main.swapChat('claude', 'dsh')
   main.swapChat('dsh', 'claude')
   assert.equal(data.chats.dsh, undefined, 'an untouched chat leaves nothing behind')
+  // Artifacts in a reply: saved, linked from the chat message, pinned on the board; the reply text stays short.
+  const { ArtifactStore } = localRequire('./artifacts')
+  const artDir = fs.mkdtempSync(path.join(os.tmpdir(), 'ojousama-main-artifacts-'))
+  try {
+    data.artifacts = []
+    let n = 0
+    main.setArtifacts(new ArtifactStore({ dir: artDir, get: () => data.artifacts, set: (l) => (data.artifacts = l), uid: () => 'af' + n++ }))
+    const boardWrites = []
+    main.setBoard({ write: (entry) => (boardWrites.push(entry), true), settle() {}, current: () => null, visible: false })
+    FakeRun.nextFinal = '番茄钟做好了，在黑板上。\n\n````artifact html 番茄钟\n<!doctype html><title>t</title><script>let n = 25</script>\n````'
+    await main.chatTurn({ text: '做个番茄钟网页' })
+    FakeRun.nextFinal = null
+    assert.equal(data.artifacts.length, 1)
+    assert.equal(data.artifacts[0].title, '番茄钟')
+    assert.ok(fs.existsSync(path.join(artDir, data.artifacts[0].id + '.html')), 'the page is on disk')
+    const reply = data.chat.messages.at(-1)
+    assert.equal(reply.text, '番茄钟做好了，在黑板上。', 'the source is not in the chat')
+    assert.equal(reply.artifacts.join(), data.artifacts[0].id, 'the message links its artifact')
+    const shown = boardWrites.at(-1).items.find((x) => x.type === 'artifact')
+    assert.ok(shown && shown.url.startsWith('file:') && shown.title === '番茄钟', 'the artifact is on the board as a page')
+    assert.equal('content' in shown, false)
+    assert.equal(main.snapshot().artifacts[0].title, '番茄钟')
+  } finally {
+    main.setBoard(undefined)
+    main.setArtifacts(undefined)
+    fs.rmSync(artDir, { recursive: true, force: true })
+  }
   main.createPetWindow()
   let closePrevented=false
   lastWindow.emit('close',{preventDefault(){closePrevented=true}})
@@ -235,5 +263,5 @@ main.initialize(data, sense)
     setAutoStart({isPackaged:false,setLoginItemSettings:settings=>login.push(settings)},true,'/source',{platform:'darwin',executable:'/Electron'})
     assert.deepEqual(login,[{openAtLogin:true,path:'/Electron',args:['/source']}])
   } finally { fs.rmSync(startupDir,{recursive:true,force:true}) }
-  console.log('PASS main Claude backend, manual-image, capability, held-feeling, blackboard, per-core chat and desktop-mode integration')
+  console.log('PASS main Claude backend, manual-image, capability, held-feeling, blackboard, artifacts, per-core chat and desktop-mode integration')
 })().catch(error => { console.error(error); process.exitCode=1 })

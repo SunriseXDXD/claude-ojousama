@@ -49,11 +49,12 @@ nav {
   display: flex;
   gap: 1px;
 }
-/* English tab names are longer: the tabs move under the title instead of scrolling sideways. */
-html[lang='en'] header {
+/* When the tabs don't fit beside the title (English names, a narrow window) they move under it instead of
+   scrolling sideways. */
+header {
   flex-wrap: wrap;
 }
-html[lang='en'] nav {
+nav {
   flex-wrap: wrap;
   justify-content: flex-end;
 }
@@ -654,4 +655,87 @@ h4 {
 }
 .stock-errors {
   white-space: pre-line;
+}
+
+/* Artifacts: the list on top, the selected one below in a sandboxed frame. */
+#tab-artifacts.active {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+}
+.art-list {
+  flex: none;
+  max-height: 34%;
+  overflow-y: auto;
+  margin: 0;
+  border: 2px solid #3b2a20;
+  border-radius: 6px;
+  background: #fffaf2;
+}
+.art-list:empty {
+  display: none;
+}
+.art-list li {
+  cursor: pointer;
+}
+.art-list li.sel {
+  background: #ffe2c2;
+}
+.art-list .kind {
+  font-size: 10px;
+  padding: 0 6px;
+  border: 1px solid #8a6a55;
+  border-radius: 9px;
+  color: #6b4f3c;
+  white-space: nowrap;
+}
+.art-view {
+  flex: 1;
+  min-height: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+}
+.art-view[hidden] {
+  display: none;
+}
+.art-tools {
+  flex-wrap: wrap;
+  gap: 4px;
+}
+.art-tools b {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.art-tools button {
+  padding: 3px 7px;
+  font-size: 12px;
+}
+#art-frame {
+  flex: 1;
+  min-height: 160px;
+  width: 100%;
+  border: 2px solid #3b2a20;
+  border-radius: 6px;
+  background: #fffdf8;
+}
+.art-chip {
+  display: block;
+  margin-top: 5px;
+  padding: 3px 8px;
+  font-size: 12px;
+  border: 1.5px solid #3b2a20;
+  border-radius: 12px;
+  background: #ffe2c2;
+  cursor: pointer;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  max-width: 100%;
+}
+.art-chip:disabled {
+  opacity: 0.55;
+  cursor: default;
 }

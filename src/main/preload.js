@@ -23,6 +23,7 @@ const SEND = [
   'board:close',
   'board:pin',
   'board:active',
+  'artifact:panel',
 ]
 const INVOKE = [
   'pet:init',
@@ -74,6 +75,12 @@ const INVOKE = [
   'stock:analyze',
   'board:init',
   'board:copy',
+  'artifact:view',
+  'artifact:copy',
+  'artifact:save',
+  'artifact:browser',
+  'artifact:board',
+  'artifact:remove',
 ]
 const ON = ['pet:cmd', 'state', 'panel:tab', 'note:state', 'board:state']
 

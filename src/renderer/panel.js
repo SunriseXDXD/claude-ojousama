@@ -48,10 +48,15 @@ function el(tag, attrs = {}, ...children) {
 // ------------------------------------------------------------ tabs
 
 function showTab(name) {
+  // "artifacts:<id>" opens that artifact.
+  const [tab, arg] = String(name || 'chat').split(':')
+  if (tab === 'artifacts' && arg) artSelected = arg
+  name = tab
   $$('nav button').forEach((b) => b.classList.toggle('active', b.dataset.tab === name))
   $$('.tab').forEach((t) => t.classList.toggle('active', t.id === 'tab-' + name))
   if (name === 'chat') setTimeout(() => $('#chat-input').focus(), 30)
   if (name === 'stocks') refreshStocks(true)
+  if (name === 'artifacts' && snap) renderArtifacts(true)
 }
 $$('nav button').forEach((b) => b.addEventListener('click', () => showTab(b.dataset.tab)))
 pet.on('panel:tab', showTab)
@@ -66,11 +71,80 @@ function renderChat() {
   box.innerHTML = ''
   if (!msgs.length) box.append(el('div', { class: 'empty' }, T('还没有聊天记录～在下面说点什么吧', 'No messages yet — say something below')))
   for (const m of msgs) {
-    box.append(el('div', { class: 'msg ' + m.role, html: formatText(m.text) + `<time>${fmt(m.ts)}</time>` }))
+    const div = el('div', { class: 'msg ' + m.role, html: formatText(m.text) })
+    // Artifacts made in this reply: a chip each, opening it on the Artifacts page.
+    for (const id of m.artifacts || []) {
+      const a = (snap.artifacts || []).find((x) => x.id === id)
+      div.append(el('button', { class: 'art-chip', type: 'button', disabled: a ? null : '', onclick: () => a && showTab('artifacts:' + id) }, a ? `🎨 ${a.title}` : T('🎨（已删除）', '🎨 (deleted)')))
+    }
+    div.insertAdjacentHTML('beforeend', `<time>${fmt(m.ts)}</time>`)
+    box.append(div)
   }
   if (atBottom || renderedChatCount < 0) box.scrollTop = box.scrollHeight
   renderedChatCount = msgs.length
 }
+
+// ------------------------------------------------------------ artifacts
+
+let artSelected = null
+let artShown = ''
+const ART_KIND = { html: T('网页', 'Page'), svg: 'SVG', markdown: T('文档', 'Doc'), code: T('代码', 'Code') }
+const artKind = (a) => (a.kind === 'code' && a.lang ? a.lang : ART_KIND[a.kind] || a.kind)
+
+function renderArtifacts(force = false) {
+  const list = snap.artifacts || []
+  if (artSelected && !list.some((a) => a.id === artSelected)) artSelected = null
+  if (!artSelected && list.length) artSelected = list[0].id
+  const ul = $('#art-list')
+  ul.innerHTML = ''
+  for (const a of list) {
+    ul.append(
+      el(
+        'li',
+        { class: a.id === artSelected ? 'sel' : '', onclick: () => ((artSelected = a.id), renderArtifacts()) },
+        el('span', { class: 'kind' }, artKind(a)),
+        el('span', { class: 'txt' }, a.title),
+        el('span', { class: 'due' }, `${a.by ? a.by + ' · ' : ''}${fmt(a.ts)}`),
+      ),
+    )
+  }
+  $('#art-empty').hidden = !!list.length
+  $('#art-view').hidden = !artSelected
+  const a = list.find((x) => x.id === artSelected)
+  if (!a) {
+    artShown = ''
+    $('#art-frame').removeAttribute('src')
+    return
+  }
+  $('#art-title').textContent = a.title
+  // Reload the preview only when another artifact is picked (a running page keeps its state).
+  if (force || artShown !== a.id) {
+    artShown = a.id
+    pet.invoke('artifact:view', a.id).then((url) => {
+      if (artShown === a.id && url) $('#art-frame').src = url
+    })
+  }
+}
+
+const artAct = (channel, done) => async (e) => {
+  if (!artSelected) return
+  const btn = e.currentTarget
+  const r = await pet.invoke(channel, artSelected)
+  if (done && r) {
+    const before = btn.textContent
+    btn.textContent = done
+    setTimeout(() => (btn.textContent = before), 1500)
+  }
+}
+$('#art-board').addEventListener('click', artAct('artifact:board', T('已放上', 'On it')))
+$('#art-browser').addEventListener('click', artAct('artifact:browser'))
+$('#art-copy').addEventListener('click', artAct('artifact:copy', T('已复制', 'Copied')))
+$('#art-save').addEventListener('click', artAct('artifact:save', T('已保存', 'Saved')))
+$('#art-del').addEventListener('click', async () => {
+  const a = (snap.artifacts || []).find((x) => x.id === artSelected)
+  if (!a || !confirm(T(`删除「${a.title}」？`, `Delete "${a.title}"?`))) return
+  await pet.invoke('artifact:remove', a.id)
+})
 
 function renderTodos() {
   const list = $('#todo-list')
@@ -326,6 +400,7 @@ function render() {
   renderTasks()
   renderActivity()
   renderGrowth()
+  renderArtifacts()
   $('#weather-state').textContent = snap.weather ? T(`现在：${snap.weather}`, `Now: ${snap.weather}`) : snap.settings.weatherCity ? T('还没拿到天气（检查城市名或网络）', 'No weather yet (check the city name or network)') : ''
   const u = snap.update || {}
   const checked = u.checkedAt ? (u.error ? T(` · 上次检查失败（${u.error}）`, ` · last check failed (${u.error})`) : T(` · 已是最新（${fmt(u.checkedAt)} 检查）`, ` · up to date (checked ${fmt(u.checkedAt)})`)) : ''

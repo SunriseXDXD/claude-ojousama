@@ -88,6 +88,7 @@ npm run install-app      # 构建并安装到当前用户目录，然后启动
 | 🧹 **整理下载文件夹** | 发现新下载的文件，问你要不要整理，然后拖着文件走进「图片 / 文档 / 压缩包…」文件夹，可一键撤销。 |
 | 🌱 **会记忆、会成长** | 她会趁你不忙时整理记忆、写成长笔记和日记；会根据你的反应调整自己：你常接受的帮忙她会更常提，你不需要的她就少打扰。经验值升级还会解锁新本事。 |
 | 🖍️ **小黑板** | 气泡里只留一两句要点；长回复会写到她从身边拉出来的小黑板上，她改过的代码在黑板上显示成 GitHub 那样的红绿对比。没人看的时候黑板自己收起来。 |
+| 🎨 **作品** | 让她做网页、小工具、小游戏、图表、SVG 图、文档或完整的代码文件，做好的作品直接贴在黑板上运行，并收进面板的「作品」页：随时预览、复制、另存为、在浏览器打开。 |
 | 📈 **盯着美股** | 每个美股交易日自动看 3 次（也可以随时手动），专门找「长期一直涨、最近却急跌」的美国股票，画出走势图，并把现价和过去 1 个月、半年、1 年比较。 |
 | 🤖 **后台自己做事** | 早上给你一份今日简报，你离开时巡检工作区（只读）找出没提交的修改和遗漏的问题，下午准备一条和你今天工作相关的小技巧。结果只说一次，绝不唠叨。 |
 | 🪟 **坐在你的窗口上** | 她最喜欢坐在你打开的窗口顶上晃腿，偶尔沿着窗口边散步、跳到另一个窗口；把她拖到窗口上方松手，她会落在窗口边上坐好。 |
@@ -121,6 +122,7 @@ npm run install-app      # 构建并安装到当前用户目录，然后启动
 
 - 点她一下就能聊天，回复显示在气泡里。她的动作跟着 Agent 的状态变：思考、敲代码、查资料。
 - **小黑板**：回复超过约 160 字、行数很多或带代码时，全文（支持标题、列表、表格、代码块）写在黑板上，气泡只显示第一句；她在这轮对话或任务里改过、新建的文件，会在黑板上按文件显示带行号的红绿 diff，边改边出现。黑板默认 2 分钟没人看（鼠标没放上去）就自动收起，可以钉住、翻看最近 12 块、复制内容；右键菜单「看黑板」或输入 `/board` 能再拉出来。可以在设置里关掉。
+- **作品（Artifacts）**：你要的是能单独打开、保存或反复用的东西时（网页、小工具或小游戏、图表、SVG 图、长文档、完整的代码文件），她会把它做成作品，而不是把源码堆在聊天里。作品贴在黑板上直接运行，同时收进控制面板的「作品」页（最近 60 个），可以预览、放回黑板、复制源码、另存为文件、在浏览器里打开或删除；聊天记录里那条回复下面有对应的 🎨 按钮。作品在隔离的沙盒里运行：能跑自己的脚本，但读不到你的文件、碰不到桌宠本身，点里面的网页链接会在浏览器里打开。文件存在用户数据目录的 `artifacts/` 下。
 - 回复里可以带动作：记待办、设提醒、开番茄钟、搬文件（她会亲自拖着文件走过去）、记住你的偏好、带选项提问。
 - `/task` 开后台任务，做完弹通知；一个任务就是一个独立的 Claude Code 会话。
 - 目标跟进：每小时 / 每 3 小时 / 每天定时推进，进展记在面板的「目标」页。
@@ -412,6 +414,7 @@ src/main/
   dsh.js             DeepSeek Harness 桥接：headless 模式、按权限关工具的配置补丁、JSON 事件流
   characters/        三个角色：大小姐 ojousama.js、龙娘 dragon.js、鲸鱼娘 whale.js（人设和台词，中英文）
   blackboard.js      小黑板：长文本分流、气泡摘要、Edit / Write 结果转 diff、黑板窗口的显示与自动收起
+  artifacts.js       作品：从回复里取出作品块、生成预览页面、保存与删除
   stocks.js          美股观察：Yahoo 行情、美股筛选、趋势与急跌分析、1 个月 / 半年 / 1 年比较、美东时间排程
   weather.js         天气（可选）     platform/  macOS / Linux 屏幕助手
   persona.js         当前角色的人设、共用规则、上下文、动作协议（中文和英文两套）
@@ -478,6 +481,7 @@ Install a platform build from GitHub Releases, or from source with Node.js 22.12
 - **Background work of her own**: a morning brief, a read-only pulse of recently changed projects in your work folder, a daily tip about what you worked on, each said once and never nagged.
 - **Sits on your windows**: she finds the visible top edges of your windows, sits there swinging her legs, strolls along the edge, hops between windows, and falls when you move her window.
 - **Reminders that come back**, a sticky-note todo list she drags onto your desktop, long-running goals with scheduled check-ins, Downloads tidying with undo, a daily summary, weather, moods, pranks and 47 animations.
+- **A blackboard and artifacts**: long replies and the diffs of files she edits go on a blackboard she pulls out beside her. Ask for something to keep (a web page, a small tool or game, a chart, an SVG picture, a document, a complete code file) and she makes it an artifact: it runs on the blackboard in an isolated sandbox and is kept on the panel's Artifacts page, where you can preview, copy, save, open in a browser or delete it.
 - **Privacy controls**: a block list (password managers, banking, private windows and chat apps by default), a per-behaviour auto/ask/off rule, a one-hour pause, and temporary screenshots deleted right after use. Screen content is sent to the model provider Claude Code is configured to use. Her own unattended runs (looks, reflection, briefs, workspace pulse) use `--restricted --safe-mode` with no tools, or read-only file tools confined to the work folder.
 
 Fan project, not affiliated with Anthropic. "Claude" is a trademark of Anthropic.

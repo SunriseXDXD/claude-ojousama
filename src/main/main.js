@@ -40,6 +40,7 @@ const { Agenda } = require('./agenda')
 const { Weather } = require('./weather')
 const { Updater } = require('./updater')
 const { SourceUpdater } = require('./source-update')
+const { extractArtifacts, ArtifactStore, fileName: artifactFileName } = require('./artifacts')
 const { StockWatch, normalizeSymbol, normalizeTimes } = require('./stocks')
 const { Blackboard, needsBoard, briefOf, patchFromResult } = require('./blackboard')
 const APP_VERSION = require('../../package.json').version
@@ -111,7 +112,7 @@ function ensureStartMenuShortcut() {
   }
 }
 
-let store, petWin, panelWin, tray, motion, proactive, agent, notes, screenSense, brain, growth, agenda, weather, updater, stocks, board
+let store, petWin, panelWin, tray, motion, proactive, agent, notes, screenSense, brain, growth, agenda, weather, updater, stocks, board, artifacts
 let quitting = false
 /** The AI core in use (Claude Code, Codex or DeepSeek Harness); it also decides her character. */
 const backend = () => backendOf(S())
@@ -123,7 +124,7 @@ const watchFolders = () => {
   return list.map((f) => String(f).trim()).filter((f) => f && fs.existsSync(f))
 }
 
-const ACT_ICON = { remind: '⏰', nag: '🔔', todo: '📝', note: '📌', move: '📦', tidy: '🧹', prank: '😜', goal: '🎯', remark: '💬', task: '🛠️', memory: '🧠', ask: '❓', catchup: '👋', look: '👀', growth: '🌱', suggest: '💡', weather: '☂️', update: '🎁', stock: '📈' }
+const ACT_ICON = { remind: '⏰', nag: '🔔', todo: '📝', note: '📌', move: '📦', tidy: '🧹', prank: '😜', goal: '🎯', remark: '💬', task: '🛠️', memory: '🧠', ask: '❓', catchup: '👋', look: '👀', growth: '🌱', suggest: '💡', weather: '☂️', update: '🎁', stock: '📈', artifact: '🎨' }
 /** Activity feed (the panel's "动态" tab): what she did on her own and why. */
 function logActivity(kind, text) {
   const list = store.get('activity')
@@ -395,16 +396,35 @@ const boardOn = () => !!board && S().boardAuto !== false
  * Long text and changed code are written on the blackboard she pulls out; the bubble keeps the first
  * sentence. Returns what the bubble should say. id: reuse to keep writing on the same board (streaming).
  */
-function toBoard(text, { id, title, diffs = [], live = false } = {}) {
+function toBoard(text, { id, title, diffs = [], live = false, artifacts: made = [] } = {}) {
   text = String(text == null ? '' : text)
   const long = needsBoard(text)
-  if (!boardOn() || (!long && !diffs.length)) return text
-  const items = [...(long ? [{ type: 'text', text }] : []), ...diffs.map(diffItem)]
-  const opened = board.write({ id: id || uid('bd'), title: title || (long ? T(`${P.me()}写的`, 'From me') : T('改动', 'Changes')), items, live }, { show: !state.hidden })
+  if (!boardOn() || (!long && !diffs.length && !made.length)) return text
+  const items = [...(long ? [{ type: 'text', text }] : []), ...made.map(artifactItem), ...diffs.map(diffItem)]
+  const opened = board.write({ id: id || uid('bd'), title: title || (made.length === 1 && !long ? made[0].title : long ? T(`${P.me()}写的`, 'From me') : T('改动', 'Changes')), items, live }, { show: !state.hidden })
   if (opened && !state.perch && !state.dragging && !state.scripted) once('point', 2)
-  if (!long) return text
   const hint = live ? T(`✍️ ${P.me()}正在往黑板上写…`, '✍️ Writing on the blackboard…') : P.pick(P.LINES.board)
+  if (!long) return made.length && !live ? [text, hint].filter(Boolean).join('\n') : text
   return [briefOf(text), hint].filter(Boolean).join('\n')
+}
+/** An artifact as a board item: shown in a sandboxed frame from its page file. */
+function artifactItem(a) {
+  const file = artifacts.ensurePage(a.id)
+  return { type: 'artifact', ...ArtifactStore.meta(a, file ? pathToFileURL(file).href : '') }
+}
+/** Save the artifact blocks of a finished reply; the text keeps a short mention of each. */
+function takeArtifacts(text) {
+  const found = extractArtifacts(text)
+  if (!found.artifacts.length || !artifacts) return { text: found.text.replace(/\[\[artifact:\d+\]\]/g, '').trim(), made: [] }
+  const made = found.artifacts.map((a) => artifacts.add(a, { by: P.name(), backend: backend().id }))
+  for (const a of made) logActivity('artifact', T(`做了「${a.title}」`, `Made "${a.title}"`))
+  const rest = found.text.replace(/\n?\[\[artifact:\d+\]\]\n?/g, '\n').replace(/\n{3,}/g, '\n\n').trim()
+  return { text: rest, made }
+}
+/** While she is still writing: an artifact shows as a line, not as its source streaming by. */
+function liveText(text) {
+  const found = extractArtifacts(text)
+  return found.text.replace(/\[\[artifact:(\d+)\]\]/g, (_, i) => T(`> ✏️ 正在做「${found.artifacts[i].title}」…`, `> ✏️ Making "${found.artifacts[i].title}"…`))
 }
 /** A changed file as a board item; the path is shown relative to the work folder (or to home). */
 function diffItem(d) {
@@ -949,9 +969,9 @@ function runToEnd(run, onEvent) {
 }
 
 /** typed: the user wrote this message themself (only those teach her about the user in reflection). */
-function addChat(role, text, typed = false) {
+function addChat(role, text, typed = false, extra = null) {
   const chat = store.get('chat')
-  chat.messages.push(typed ? { role, text, ts: Date.now(), typed: true } : { role, text, ts: Date.now() })
+  chat.messages.push({ role, text, ts: Date.now(), ...(typed ? { typed: true } : {}), ...(extra || {}) })
   if (chat.messages.length > 300) chat.messages.splice(0, chat.messages.length - 300)
   store.set('chat', chat)
   broadcast(['chat'])
@@ -1022,7 +1042,7 @@ function handleChatEvent(evt) {
       const turn = state.turn
       if (patch && turn) {
         turn.diffs.push(patch)
-        toBoard(turn.text || '', { id: turn.id, title: turn.title, diffs: turn.diffs, live: true })
+        toBoard(liveText(turn.text || ''), { id: turn.id, title: turn.title, diffs: turn.diffs, live: true })
       }
       break
     }
@@ -1099,11 +1119,15 @@ async function chatTurn(job) {
   state.turn = null
   refreshBase()
   if (res.ok) {
-    const { text, actions } = P.extractActions(res.final)
-    addChat('assistant', text || T('（完成）', '(done)'))
+    const parsed = P.extractActions(res.final)
+    const actions = parsed.actions
+    // Artifacts (pages, pictures, documents, code files) are saved and shown on the board, not read out.
+    const { text: said, made } = takeArtifacts(parsed.text)
+    const text = said || (made.length ? T(`做好了：${made.map((a) => `「${a.title}」`).join('、')}`, `Made ${made.map((a) => `"${a.title}"`).join(', ')}`) : '')
+    addChat('assistant', text || T('（完成）', '(done)'), false, made.length ? { artifacts: made.map((a) => a.id) } : null)
     const ask = actions.find((a) => a.action === 'ask' && a.question)
-    // The finished answer: long text and this turn's changed files stay on the blackboard.
-    const onBoard = { id: turn.id, title: turn.title, diffs: turn.diffs }
+    // The finished answer: long text, artifacts and this turn's changed files stay on the blackboard.
+    const onBoard = { id: turn.id, title: turn.title, diffs: turn.diffs, artifacts: made }
     if (text && !ask) say(text, { board: onBoard })
     else {
       if (!ask) hush()
@@ -3110,6 +3134,20 @@ function handleInput(text) {
 
 // ---------------------------------------------------------------- panel window
 
+/** Artifact frames show local pages only: a link they follow opens in the browser instead. */
+function guardFrames(win) {
+  const wc = win.webContents
+  wc.on('will-frame-navigate', (e) => {
+    if (e.isMainFrame || /^file:/i.test(e.url)) return
+    e.preventDefault()
+    if (/^https?:\/\//i.test(e.url)) shell.openExternal(e.url)
+  })
+  wc.setWindowOpenHandler(({ url }) => {
+    if (/^https?:\/\//i.test(url)) shell.openExternal(url)
+    return { action: 'deny' }
+  })
+}
+
 function openPanel(tab) {
   if (panelWin && !panelWin.isDestroyed()) {
     panelWin.show()
@@ -3129,6 +3167,7 @@ function openPanel(tab) {
     backgroundColor: '#fff8ef',
     webPreferences: { preload: path.join(__dirname, 'preload.js'), contextIsolation: true, nodeIntegration: false },
   })
+  guardFrames(panelWin)
   panelWin.loadFile(path.join(__dirname, '..', 'renderer', 'panel.html'), { query: { tab: tab || 'chat' } })
   panelWin.on('closed', () => (panelWin = null))
 }
@@ -3161,6 +3200,7 @@ function snapshot() {
     reminders: store.get('reminders'),
     tasks: store.get('tasks'),
     chat: store.get('chat'),
+    artifacts: artifacts ? artifacts.list().map((a) => ArtifactStore.meta(a, pathToFileURL(artifacts.pagePath(a.id)).href)) : [],
     goals: store.get('goals'),
     memories: store.get('memories'),
     activity: store.get('activity'),
@@ -3605,12 +3645,54 @@ function wireIpc() {
   ipcMain.handle('board:copy', () => {
     const e = board && board.current()
     if (!e) return false
-    const parts = e.items.map((x) => (x.type === 'text' ? x.text : `--- ${x.file}\n${x.hunks.map((h) => `@@ -${h.oldStart} +${h.newStart} @@\n${h.lines.join('\n')}`).join('\n')}`))
+    const parts = e.items.map((x) => {
+      if (x.type === 'text') return x.text
+      if (x.type === 'artifact') return (artifacts && artifacts.get(x.id) && artifacts.get(x.id).content) || ''
+      return `--- ${x.file}\n${x.hunks.map((h) => `@@ -${h.oldStart} +${h.newStart} @@\n${h.lines.join('\n')}`).join('\n')}`
+    })
     clipboard.writeText(parts.join('\n\n'))
     board.touch()
     return true
   })
   ipcMain.on('board:nav', (_e, delta) => board && board.nav(delta < 0 ? -1 : 1))
+  // Artifacts: the panel's list and the board's buttons.
+  const art = (id) => (artifacts && typeof id === 'string' ? artifacts.get(id) : null)
+  ipcMain.handle('artifact:view', (_e, id) => {
+    const file = art(id) && artifacts.ensurePage(id)
+    return file ? pathToFileURL(file).href : ''
+  })
+  ipcMain.handle('artifact:copy', (_e, id) => {
+    const a = art(id)
+    if (!a) return false
+    clipboard.writeText(a.content)
+    return true
+  })
+  ipcMain.handle('artifact:save', async (_e, id) => {
+    const a = art(id)
+    if (!a) return ''
+    const r = await dialog.showSaveDialog(panelWin && !panelWin.isDestroyed() ? panelWin : undefined, { defaultPath: path.join(app.getPath('downloads'), artifactFileName(a)) })
+    if (r.canceled || !r.filePath) return ''
+    fs.writeFileSync(r.filePath, a.content, 'utf8')
+    logActivity('artifact', T(`把「${a.title}」存到了 ${r.filePath}`, `Saved "${a.title}" to ${r.filePath}`))
+    return r.filePath
+  })
+  ipcMain.handle('artifact:browser', async (_e, id) => {
+    const file = art(id) && artifacts.ensurePage(id)
+    if (!file) return false
+    return !(await shell.openPath(file))
+  })
+  ipcMain.handle('artifact:board', (_e, id) => {
+    const a = art(id)
+    if (!a || !board) return false
+    board.write({ id: 'af-' + a.id, title: a.title, items: [artifactItem(a)] }, { show: true })
+    return true
+  })
+  ipcMain.handle('artifact:remove', (_e, id) => {
+    if (!art(id)) return false
+    artifacts.remove(id)
+    return true
+  })
+  ipcMain.on('artifact:panel', (_e, id) => openPanel(typeof id === 'string' ? 'artifacts:' + id : 'artifacts'))
   ipcMain.on('board:close', () => board && board.hide())
   ipcMain.on('board:pin', (_e, v) => board && board.setPinned(!!v))
   ipcMain.on('board:active', () => board && board.touch())
@@ -3766,6 +3848,15 @@ if (!app.requestSingleInstanceLock()) {
   app.whenReady().then(async () => {
     migrateUserData()
     store = new Store(app.getPath('userData'))
+    artifacts = new ArtifactStore({
+      dir: path.join(app.getPath('userData'), 'artifacts'),
+      get: () => store.get('artifacts') || [],
+      set: (list) => {
+        store.set('artifacts', list)
+        broadcast()
+      },
+      uid: () => uid('af'),
+    })
     applyCharacter()
     growth = new Growth(store)
     weather = new Weather(() => S().weatherCity)
@@ -3794,6 +3885,7 @@ if (!app.requestSingleInstanceLock()) {
       anchor: () => (petWin && !petWin.isDestroyed() ? petWin.getBounds() : null),
       hideSeconds: () => (S().boardHideSeconds == null ? 120 : S().boardHideSeconds),
       floating: DESKTOP.floating,
+      prepare: guardFrames,
     })
     wireIpc()
     createPetWindow()

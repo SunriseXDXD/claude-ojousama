@@ -297,3 +297,49 @@ h4.changes {
   font-size: 13px;
   color: #ffe9a8;
 }
+
+/* Artifacts: her page pinned to the board, in a sandboxed frame. */
+.artifact {
+  margin: 10px 0 12px;
+  border: 1px solid rgba(241, 239, 230, 0.25);
+  border-radius: 6px;
+  overflow: hidden;
+  background: #1c2c25;
+}
+.artifact .file {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  padding: 4px 6px 4px 8px;
+  border-bottom: 1px solid rgba(241, 239, 230, 0.18);
+}
+.artifact .path {
+  flex: 1;
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  font-size: 12px;
+}
+.artifact .badge {
+  font-size: 10px;
+  padding: 1px 6px;
+  border-radius: 9px;
+  background: rgba(241, 239, 230, 0.16);
+  color: var(--chalk);
+  white-space: nowrap;
+}
+.artifact iframe {
+  display: block;
+  width: 100%;
+  height: 300px;
+  border: 0;
+  background: #fffdf8;
+}
+/* The only thing on the board: the page takes the whole board. */
+.artifact.alone {
+  margin: 0;
+}
+.artifact.alone iframe {
+  height: calc(100vh - 128px);
+}

@@ -159,7 +159,7 @@ class Blackboard {
   constructor(o) {
     this.o = o
     this.win = null
-    this.entries = [] // { id, title, items: [{type:'text',text} | {type:'diff',...patch}], live, at }
+    this.entries = [] // { id, title, items: [{type:'text',text} | {type:'diff',...patch} | {type:'artifact',...meta}], live, at }
     this.index = -1
     this.pinned = false
     this.visible = false
@@ -247,6 +247,7 @@ class Blackboard {
         webPreferences: { preload: this.o.preload, contextIsolation: true, nodeIntegration: false },
       })
       this.win.setAlwaysOnTop(true, 'floating')
+      if (this.o.prepare) this.o.prepare(this.win)
       this.win.loadFile(this.o.html)
       this.win.once('ready-to-show', () => this.visible && this.win.showInactive())
       this.win.on('close', (e) => {

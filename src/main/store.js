@@ -67,6 +67,7 @@ const DEFAULTS = {
   stats: {}, // help kind -> { offered, accepted, declined, ignored }
   inbox: [], // suggestions waiting to be shown once
   chat: { sessionId: null, messages: [] }, // the current AI core's conversation
+  artifacts: [], // pages, pictures, documents and code files she made (newest first; pages in userData/artifacts)
   chats: {}, // the other AI cores' conversations, by backend id, while they wait to be switched back to
   note: { pinned: true },
   watch: { seen: {}, pending: {} },

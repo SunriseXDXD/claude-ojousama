@@ -1,75 +1,13 @@
 'use strict'
 /* global pet */
-// The blackboard window: long text (a small Markdown subset) and GitHub-style diffs of changed files.
+// The blackboard window: long text (a small Markdown subset), artifacts (pages, pictures, documents and code
+// she made, each in a sandboxed frame) and GitHub-style diffs of changed files.
 const $ = (s) => document.querySelector(s)
 let state = null
 let shownId = null
+let shownKey = ''
 
-const esc = (s) => String(s).replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' })[c])
-/** Inline marks on already escaped text: `code`, **bold**, [text](url) (shown as text, never a link to click). */
-const inline = (s) =>
-  esc(s)
-    .replace(/`([^`\n]+)`/g, '<code>$1</code>')
-    .replace(/\*\*([^*\n]+)\*\*/g, '<b>$1</b>')
-    .replace(/\[([^\]\n]+)\]\(([^)\s]+)\)/g, '$1 <span class="muted">($2)</span>')
-
-function tableHtml(rows) {
-  const cells = (r) => r.trim().replace(/^\||\|$/g, '').split('|').map((c) => c.trim())
-  const head = cells(rows[0])
-  const body = rows.slice(2).map(cells)
-  return `<table><tr>${head.map((c) => `<th>${inline(c)}</th>`).join('')}</tr>${body.map((r) => `<tr>${r.map((c) => `<td>${inline(c)}</td>`).join('')}</tr>`).join('')}</table>`
-}
-
-/** Text outside code fences: headings, lists, quotes, tables, paragraphs. */
-function blocks(text) {
-  const out = []
-  const lines = text.split('\n')
-  for (let i = 0; i < lines.length; ) {
-    const line = lines[i]
-    if (!line.trim()) {
-      i++
-      continue
-    }
-    let m
-    if ((m = line.match(/^\s{0,3}(#{1,6})\s+(.*)$/))) {
-      out.push(`<h${Math.min(3, m[1].length)}>${inline(m[2])}</h${Math.min(3, m[1].length)}>`)
-      i++
-    } else if (/^\s*(-{3,}|\*{3,})\s*$/.test(line)) {
-      out.push('<hr />')
-      i++
-    } else if (/^\s*\|.*\|\s*$/.test(line) && /^\s*\|?[\s:|-]+\|?\s*$/.test(lines[i + 1] || '')) {
-      const rows = []
-      while (i < lines.length && /^\s*\|.*\|\s*$/.test(lines[i])) rows.push(lines[i++])
-      out.push(tableHtml(rows))
-    } else if (/^\s*([-*+]|\d+[.)])\s+/.test(line)) {
-      const ordered = /^\s*\d+[.)]\s+/.test(line)
-      const items = []
-      while (i < lines.length && /^\s*([-*+]|\d+[.)])\s+/.test(lines[i])) items.push(lines[i++].replace(/^\s*([-*+]|\d+[.)])\s+/, ''))
-      out.push(`<${ordered ? 'ol' : 'ul'}>${items.map((x) => `<li>${inline(x)}</li>`).join('')}</${ordered ? 'ol' : 'ul'}>`)
-    } else if (/^\s*>\s?/.test(line)) {
-      const quote = []
-      while (i < lines.length && /^\s*>\s?/.test(lines[i])) quote.push(lines[i++].replace(/^\s*>\s?/, ''))
-      out.push(`<blockquote>${quote.map(inline).join('<br />')}</blockquote>`)
-    } else {
-      const para = []
-      while (i < lines.length && lines[i].trim() && !/^\s{0,3}#{1,6}\s|^\s*([-*+]|\d+[.)])\s+|^\s*>\s?/.test(lines[i])) para.push(lines[i++])
-      out.push(`<p>${para.map(inline).join('\n')}</p>`)
-    }
-  }
-  return out.join('')
-}
-
-function markdown(text) {
-  return String(text)
-    .split(/```([\w+#.-]*)\n?([\s\S]*?)(?:```|$)/g)
-    .map((part, i, all) => {
-      if (i % 3 === 0) return blocks(part)
-      if (i % 3 === 1) return ''
-      const lang = all[i - 1]
-      return `<pre>${lang ? `<span class="lang">${esc(lang)}</span>` : ''}<code>${esc(part.replace(/\n$/, ''))}</code></pre>`
-    })
-    .join('')
-}
+const { esc, markdown } = window.Markdown
 
 const count = (lines, signs) => lines.filter((l) => signs.includes(l[0])).length
 
@@ -107,6 +45,20 @@ function mergeDiffs(items) {
   return [...files.values()]
 }
 
+const KIND = { html: T('网页', 'Page'), svg: 'SVG', markdown: T('文档', 'Doc'), code: T('代码', 'Code') }
+
+/** An artifact: a header with buttons, then its page in a frame that can run its own scripts and nothing else. */
+function artifactHtml(a, alone) {
+  const kind = a.kind === 'code' && a.lang ? a.lang : KIND[a.kind] || a.kind
+  return (
+    `<section class="artifact${alone ? ' alone' : ''}" data-id="${esc(a.id)}"><div class="file"><span class="badge">${esc(kind)}</span><b class="path" title="${esc(a.title)}">${esc(a.title)}</b>` +
+    `<button type="button" data-act="panel" title="${T('在面板的「作品」页打开', 'Open on the panel’s Artifacts page')}">${T('面板', 'Panel')}</button>` +
+    `<button type="button" data-act="browser" title="${T('在浏览器里打开', 'Open in the browser')}">${T('浏览器', 'Browser')}</button></div>` +
+    (a.url ? `<iframe sandbox="allow-scripts allow-popups" src="${esc(a.url)}" title="${esc(a.title)}"></iframe>` : `<div class="cut">${T('找不到这个作品了', 'This artifact is gone')}</div>`) +
+    `</section>`
+  )
+}
+
 function render(s) {
   state = s
   document.body.dataset.side = s.side || 'left'
@@ -118,14 +70,21 @@ function render(s) {
   const nearEnd = body.scrollHeight - body.scrollTop - body.clientHeight < 40
   const top = body.scrollTop
   const texts = e.items.filter((x) => x.type === 'text')
+  const arts = e.items.filter((x) => x.type === 'artifact')
   const diffs = mergeDiffs(e.items.filter((x) => x.type === 'diff'))
   const add = diffs.reduce((n, d) => n + d.add, 0)
   const del = diffs.reduce((n, d) => n + d.del, 0)
-  body.innerHTML =
-    texts.map((x) => `<div class="md">${markdown(x.text)}</div>`).join('') +
-    (diffs.length ? T(`<h4 class="changes">改了 ${diffs.length} 个文件 <span class="muted">+${add} −${del}</span></h4>${diffs.map(diffHtml).join('')}`, `<h4 class="changes">Changed ${diffs.length} file(s) <span class="muted">+${add} −${del}</span></h4>${diffs.map(diffHtml).join('')}`) : '')
-  // Streamed writing follows the chalk; otherwise keep the reader's place (a new entry starts at the top).
-  body.scrollTop = same ? (e.live && nearEnd ? body.scrollHeight : top) : 0
+  // Unchanged content is left alone: a running artifact (a timer, a game) keeps its state.
+  const key = e.id + '|' + JSON.stringify(e.items.map((x) => (x.type === 'text' ? x.text.length + x.text.slice(-40) : x.type === 'artifact' ? x.id + x.url : x.file + x.add + x.del)))
+  if (key !== shownKey) {
+    shownKey = key
+    body.innerHTML =
+      texts.map((x) => `<div class="md">${markdown(x.text)}</div>`).join('') +
+      arts.map((a) => artifactHtml(a, arts.length === 1 && !texts.length && !diffs.length)).join('') +
+      (diffs.length ? T(`<h4 class="changes">改了 ${diffs.length} 个文件 <span class="muted">+${add} −${del}</span></h4>${diffs.map(diffHtml).join('')}`, `<h4 class="changes">Changed ${diffs.length} file(s) <span class="muted">+${add} −${del}</span></h4>${diffs.map(diffHtml).join('')}`) : '')
+    // Streamed writing follows the chalk; otherwise keep the reader's place (a new entry starts at the top).
+    body.scrollTop = same ? (e.live && nearEnd ? body.scrollHeight : top) : 0
+  }
   shownId = e.id
   $('#title').textContent = e.title || T('黑板', 'Blackboard')
   $('#count').textContent = s.total > 1 ? `${s.index + 1}/${s.total}` : ''
@@ -137,6 +96,13 @@ function render(s) {
 }
 
 pet.on('board:state', render)
+$('#body').addEventListener('click', (ev) => {
+  const btn = ev.target.closest('button[data-act]')
+  const card = btn && btn.closest('.artifact')
+  if (!card) return
+  if (btn.dataset.act === 'panel') pet.send('artifact:panel', card.dataset.id)
+  else pet.invoke('artifact:browser', card.dataset.id)
+})
 $('#prev').addEventListener('click', () => pet.send('board:nav', -1))
 $('#next').addEventListener('click', () => pet.send('board:nav', 1))
 $('#close').addEventListener('click', () => pet.send('board:close'))
