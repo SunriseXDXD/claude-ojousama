@@ -131,7 +131,7 @@
     "water": {
       "file": "water.png",
       "frames": 4,
-      "w": 93,
+      "w": 94,
       "h": 125,
       "fps": 4,
       "loop": true
