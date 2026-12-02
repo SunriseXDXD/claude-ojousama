@@ -116,12 +116,13 @@ function renderArtifacts(force = false) {
     $('#art-frame').removeAttribute('src')
     return
   }
-  $('#art-title').textContent = a.title
-  // Reload the preview only when another artifact is picked (a running page keeps its state).
-  if (force || artShown !== a.id) {
-    artShown = a.id
+  $('#art-title').textContent = a.version > 1 ? `${a.title} · v${a.version}` : a.title
+  // Reload the preview only when another artifact (or a new version) is picked: a running page keeps its state.
+  const key = `${a.id}:${a.ts}`
+  if (force || artShown !== key) {
+    artShown = key
     pet.invoke('artifact:view', a.id).then((url) => {
-      if (artShown === a.id && url) $('#art-frame').src = url
+      if (artShown === key && url) $('#art-frame').src = url
     })
   }
 }
@@ -137,6 +138,12 @@ const artAct = (channel, done) => async (e) => {
   }
 }
 $('#art-board').addEventListener('click', artAct('artifact:board', T('已放上', 'On it')))
+// The previewed page talking to her (ojousama.say / ask).
+window.addEventListener('message', (e) => {
+  const d = e.data
+  if (!d || (d.ojousama !== 'say' && d.ojousama !== 'ask') || e.source !== $('#art-frame').contentWindow || !artSelected) return
+  pet.send('artifact:event', { id: artSelected, type: d.ojousama, text: String(d.text || '').slice(0, 2000) })
+})
 $('#art-browser').addEventListener('click', artAct('artifact:browser'))
 $('#art-copy').addEventListener('click', artAct('artifact:copy', T('已复制', 'Copied')))
 $('#art-save').addEventListener('click', artAct('artifact:save', T('已保存', 'Saved')))

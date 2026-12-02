@@ -122,7 +122,7 @@ npm run install-app      # 构建并安装到当前用户目录，然后启动
 
 - 点她一下就能聊天，回复显示在气泡里。她的动作跟着 Agent 的状态变：思考、敲代码、查资料。
 - **小黑板**：回复超过约 160 字、行数很多或带代码时，全文（支持标题、列表、表格、代码块）写在黑板上，气泡只显示第一句；她在这轮对话或任务里改过、新建的文件，会在黑板上按文件显示带行号的红绿 diff，边改边出现。黑板默认 2 分钟没人看（鼠标没放上去）就自动收起，可以钉住、翻看最近 12 块、复制内容；右键菜单「看黑板」或输入 `/board` 能再拉出来。可以在设置里关掉。
-- **作品（Artifacts）**：你要的是能单独打开、保存或反复用的东西时（网页、小工具或小游戏、图表、SVG 图、长文档、完整的代码文件），她会把它做成作品，而不是把源码堆在聊天里。作品贴在黑板上直接运行，同时收进控制面板的「作品」页（最近 60 个），可以预览、放回黑板、复制源码、另存为文件、在浏览器里打开或删除；聊天记录里那条回复下面有对应的 🎨 按钮。作品在隔离的沙盒里运行：能跑自己的脚本，但读不到你的文件、碰不到桌宠本身，点里面的网页链接会在浏览器里打开。文件存在用户数据目录的 `artifacts/` 下。
+- **作品（Artifacts）**：要不要做成作品由她自己判断，不用特意说。比如说「陪我下盘棋」，她会直接做一个能点着玩的棋盘，自己那一方的走法写在页面里，吃子、将军、分出胜负时还会在气泡里说上一句；计时器、计算器、闪卡这类小工具，图表、流程图这类画出来更清楚的东西，长文档、计划表、完整的代码文件这类值得留着的内容，也会做成作品；普通聊天和简短回答照常用文字。让她改已经做过的作品（「棋子大一点」），她会在原作品上出新版本，而不是再做一个。作品贴在黑板上直接运行，同时收进控制面板的「作品」页（最近 60 个），可以预览、放回黑板、复制源码、另存为文件、在浏览器里打开或删除；聊天记录里那条回复下面有对应的 🎨 按钮。作品在隔离的沙盒里运行：能跑自己的脚本，但读不到你的文件、碰不到桌宠本身，点里面的网页链接会在浏览器里打开。页面能做的只有两件事：让她在气泡里说一句话（`ojousama.say`），以及在你点了页面里的按钮时把一句话发到和她的对话里（`ojousama.ask`，比如「请她点评这一局」）。文件存在用户数据目录的 `artifacts/` 下。
 - 回复里可以带动作：记待办、设提醒、开番茄钟、搬文件（她会亲自拖着文件走过去）、记住你的偏好、带选项提问。
 - `/task` 开后台任务，做完弹通知；一个任务就是一个独立的 Claude Code 会话。
 - 目标跟进：每小时 / 每 3 小时 / 每天定时推进，进展记在面板的「目标」页。
@@ -481,7 +481,7 @@ Install a platform build from GitHub Releases, or from source with Node.js 22.12
 - **Background work of her own**: a morning brief, a read-only pulse of recently changed projects in your work folder, a daily tip about what you worked on, each said once and never nagged.
 - **Sits on your windows**: she finds the visible top edges of your windows, sits there swinging her legs, strolls along the edge, hops between windows, and falls when you move her window.
 - **Reminders that come back**, a sticky-note todo list she drags onto your desktop, long-running goals with scheduled check-ins, Downloads tidying with undo, a daily summary, weather, moods, pranks and 47 animations.
-- **A blackboard and artifacts**: long replies and the diffs of files she edits go on a blackboard she pulls out beside her. Ask for something to keep (a web page, a small tool or game, a chart, an SVG picture, a document, a complete code file) and she makes it an artifact: it runs on the blackboard in an isolated sandbox and is kept on the panel's Artifacts page, where you can preview, copy, save, open in a browser or delete it.
+- **A blackboard and artifacts**: long replies and the diffs of files she edits go on a blackboard she pulls out beside her. She decides for herself when something is better as an artifact than as text: say "play chess with me" and you get a board you can click to play against her, with her reacting in her bubble; tools, charts and documents worth keeping work the same way, and asking for changes revises the artifact in place. An artifact runs on the blackboard in an isolated sandbox and is kept on the panel's Artifacts page, where you can preview, copy, save, open in a browser or delete it.
 - **Privacy controls**: a block list (password managers, banking, private windows and chat apps by default), a per-behaviour auto/ask/off rule, a one-hour pause, and temporary screenshots deleted right after use. Screen content is sent to the model provider Claude Code is configured to use. Her own unattended runs (looks, reflection, briefs, workspace pulse) use `--restricted --safe-mode` with no tools, or read-only file tools confined to the work folder.
 
 Fan project, not affiliated with Anthropic. "Claude" is a trademark of Anthropic.

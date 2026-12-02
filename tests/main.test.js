@@ -67,7 +67,7 @@ vm.createContext(context)
 vm.runInContext(source + `
 globalThis.testMain = {
   startRun, snapshot, glance, setSettings, refreshScreenCapabilities, createPetWindow, togglePet,
-  chatTurn, swapChat,
+  chatTurn, swapChat, artifactEvent,
   setArtifacts(a) { artifacts = a },
   state, controller, currentBase, heldEmotion, holdEmotion, endHeld, reactionFor, runActions, say, toBoard,
   setBoard(b) { board = b },
@@ -232,6 +232,32 @@ main.initialize(data, sense)
     assert.ok(shown && shown.url.startsWith('file:') && shown.title === '番茄钟', 'the artifact is on the board as a page')
     assert.equal('content' in shown, false)
     assert.equal(main.snapshot().artifacts[0].title, '番茄钟')
+    // Asked for changes: the same title in the same conversation is a new version, not a second artifact.
+    FakeRun.nextFinal = '字改大了。\n\n````artifact html 番茄钟\n<!doctype html><title>t</title><script>let n = 50</script>\n````'
+    await main.chatTurn({ text: '字大一点' })
+    FakeRun.nextFinal = null
+    assert.equal(data.artifacts.length, 1, 'revised in place')
+    assert.equal(data.artifacts[0].version, 2)
+    assert.match(fs.readFileSync(path.join(artDir, data.artifacts[0].id + '.html'), 'utf8'), /let n = 50/)
+    assert.match(main.snapshot().artifacts[0].url, /\?v=\d+$/, 'a new version gets a fresh url, so open views reload')
+    // The page talks to her: say → her bubble (not too often, only her own artifacts); ask → a chat message.
+    const said = []
+    lastWindow.webContents.send = (_ch, cmd) => cmd && cmd.type === 'say' && said.push(cmd.text)
+    const id = data.artifacts[0].id
+    assert.equal(main.artifactEvent({ id, type: 'say', text: '将军！' }, 1e13), true)
+    assert.equal(said.at(-1), '将军！')
+    assert.equal(main.artifactEvent({ id, type: 'say', text: '又一句' }, 1e13 + 500), false, 'not too often')
+    assert.equal(main.artifactEvent({ id, type: 'say', text: '将军！' }, 1e13 + 2000), false, 'the same page open twice says it once')
+    assert.equal(main.artifactEvent({ id, type: 'say', text: '吃！' }, 1e13 + 2500), true)
+    assert.equal(main.artifactEvent({ id: 'nope', type: 'say', text: 'x' }, 2e13), false, 'only her own artifacts')
+    assert.equal(main.artifactEvent({ id, type: 'run', text: 'x' }, 3e13), false, 'only say and ask')
+    const before = runs.length
+    assert.equal(main.artifactEvent({ id, type: 'ask', text: '请点评这一局：1. e4 e5' }, 4e13), true)
+    assert.equal(main.artifactEvent({ id, type: 'ask', text: '再来' }, 4e13 + 1000), false, 'one at a time')
+    for (let i = 0; i < 20 && runs.length === before; i++) await new Promise((r) => setTimeout(r, 10))
+    while (main.state.pumping) await new Promise((r) => setTimeout(r, 10))
+    assert.match(runs.at(-1).options.prompt, /来自你做的作品「番茄钟」[\s\S]*请点评这一局：1\. e4 e5/, 'she is told where the message came from')
+    assert.equal(data.chat.messages.filter((m) => m.role === 'user').at(-1).text, '🎨 番茄钟：请点评这一局：1. e4 e5')
   } finally {
     main.setBoard(undefined)
     main.setArtifacts(undefined)

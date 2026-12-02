@@ -24,6 +24,7 @@ const SEND = [
   'board:pin',
   'board:active',
   'artifact:panel',
+  'artifact:event',
 ]
 const INVOKE = [
   'pet:init',

@@ -412,15 +412,43 @@ function artifactItem(a) {
   const file = artifacts.ensurePage(a.id)
   return { type: 'artifact', ...ArtifactStore.meta(a, file ? pathToFileURL(file).href : '') }
 }
-/** Save the artifact blocks of a finished reply; the text keeps a short mention of each. */
-function takeArtifacts(text) {
+/**
+ * Save the artifact blocks of a finished reply; the text keeps a short mention of each. Within one conversation
+ * (`session`) an artifact written again under the same title is a new version of it.
+ */
+function takeArtifacts(text, session = '') {
   const found = extractArtifacts(text)
   if (!found.artifacts.length || !artifacts) return { text: found.text.replace(/\[\[artifact:\d+\]\]/g, '').trim(), made: [] }
-  const made = found.artifacts.map((a) => artifacts.add(a, { by: P.name(), backend: backend().id }))
-  for (const a of made) logActivity('artifact', T(`做了「${a.title}」`, `Made "${a.title}"`))
+  const made = found.artifacts.map((a) => artifacts.add(a, { by: P.name(), backend: backend().id, ...(session ? { session } : {}) }))
+  for (const a of made) logActivity('artifact', a.version > 1 ? T(`改了「${a.title}」（第 ${a.version} 版）`, `Revised "${a.title}" (v${a.version})`) : T(`做了「${a.title}」`, `Made "${a.title}"`))
   const rest = found.text.replace(/\n?\[\[artifact:\d+\]\]\n?/g, '\n').replace(/\n{3,}/g, '\n\n').trim()
   return { text: rest, made }
 }
+/**
+ * A page talking to her (ojousama.say / ojousama.ask in its script): `say` puts a line in her bubble, `ask`
+ * (sent only from a click) becomes a chat message to her, marked as coming from the artifact.
+ */
+function artifactEvent(ev, now = Date.now()) {
+  const a = ev && typeof ev.id === 'string' && artifacts ? artifacts.get(ev.id) : null
+  const text = ev && typeof ev.text === 'string' ? ev.text.replace(/\s+/g, ' ').trim() : ''
+  if (!a || !text) return false
+  if (ev.type === 'say') {
+    // The same page may be open on the board and in the panel at once: one line, said once.
+    const last = state.artifactSaid || { at: 0 }
+    if (now - last.at < 1500 || (last.key === a.id + text && now - last.at < 6000) || state.chatRun) return false
+    state.artifactSaid = { at: now, key: a.id + text }
+    say(short(text, 120), { ttl: Math.min(9000, 2500 + text.length * 120) })
+    return true
+  }
+  if (ev.type === 'ask') {
+    if (now - (state.artifactAskedAt || 0) < 8000) return false
+    state.artifactAskedAt = now
+    chat(T(`（这条消息来自你做的作品「${a.title}」）\n${short(text, 1500)}`, `(This message comes from your artifact "${a.title}")\n${short(text, 1500)}`), { display: `🎨 ${a.title}：${short(text, 80)}` })
+    return true
+  }
+  return false
+}
+
 /** While she is still writing: an artifact shows as a line, not as its source streaming by. */
 function liveText(text) {
   const found = extractArtifacts(text)
@@ -1122,7 +1150,7 @@ async function chatTurn(job) {
     const parsed = P.extractActions(res.final)
     const actions = parsed.actions
     // Artifacts (pages, pictures, documents, code files) are saved and shown on the board, not read out.
-    const { text: said, made } = takeArtifacts(parsed.text)
+    const { text: said, made } = takeArtifacts(parsed.text, `${backend().id}:${res.sessionId || chatState.sessionId || turn.id}`)
     const text = said || (made.length ? T(`做好了：${made.map((a) => `「${a.title}」`).join('、')}`, `Made ${made.map((a) => `"${a.title}"`).join(', ')}`) : '')
     addChat('assistant', text || T('（完成）', '(done)'), false, made.length ? { artifacts: made.map((a) => a.id) } : null)
     const ask = actions.find((a) => a.action === 'ask' && a.question)
@@ -3659,8 +3687,9 @@ function wireIpc() {
   const art = (id) => (artifacts && typeof id === 'string' ? artifacts.get(id) : null)
   ipcMain.handle('artifact:view', (_e, id) => {
     const file = art(id) && artifacts.ensurePage(id)
-    return file ? pathToFileURL(file).href : ''
+    return file ? `${pathToFileURL(file).href}?v=${art(id).ts}` : ''
   })
+  ipcMain.on('artifact:event', (_e, ev) => artifactEvent(ev))
   ipcMain.handle('artifact:copy', (_e, id) => {
     const a = art(id)
     if (!a) return false

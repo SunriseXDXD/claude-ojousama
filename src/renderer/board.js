@@ -96,6 +96,13 @@ function render(s) {
 }
 
 pet.on('board:state', render)
+// A page on the board talking to her (ojousama.say / ask): only messages from our own artifact frames count.
+window.addEventListener('message', (e) => {
+  const d = e.data
+  if (!d || (d.ojousama !== 'say' && d.ojousama !== 'ask')) return
+  const frame = [...document.querySelectorAll('.artifact iframe')].find((f) => f.contentWindow === e.source)
+  if (frame) pet.send('artifact:event', { id: frame.closest('.artifact').dataset.id, type: d.ojousama, text: String(d.text || '').slice(0, 2000) })
+})
 $('#body').addEventListener('click', (ev) => {
   const btn = ev.target.closest('button[data-act]')
   const card = btn && btn.closest('.artifact')

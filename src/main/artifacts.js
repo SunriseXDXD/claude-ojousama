@@ -87,8 +87,12 @@ const PAGE_CSS = `
 `
 
 // Web links leave the sandboxed frame through window.open, which the app hands to the browser; the frame itself
-// never navigates away from the artifact.
-const LINKS = `<script>addEventListener('click',function(e){var a=e.target&&e.target.closest&&e.target.closest('a[href]');if(a&&/^https?:/i.test(a.href)&&!e.defaultPrevented){e.preventDefault();window.open(a.href,'_blank')}},true)</script>`
+// never navigates away from the artifact. The page can also talk to her: ojousama.say(text) puts a line in her
+// bubble, ojousama.ask(text) sends a message into her chat (only from a click, so a page can't talk to itself).
+const LINKS =
+  `<script>addEventListener('click',function(e){var a=e.target&&e.target.closest&&e.target.closest('a[href]');if(a&&/^https?:/i.test(a.href)&&!e.defaultPrevented){e.preventDefault();window.open(a.href,'_blank')}},true);` +
+  `window.ojousama={say:function(t){try{parent!==window&&parent.postMessage({ojousama:'say',text:String(t)},'*')}catch(e){}},` +
+  `ask:function(t){if(navigator.userActivation&&!navigator.userActivation.isActive)return false;try{parent!==window&&parent.postMessage({ojousama:'ask',text:String(t)},'*')}catch(e){}return true}}</script>`
 
 /** Put the link script at the top of a full document's head. */
 function withLinks(html) {
@@ -146,12 +150,19 @@ class ArtifactStore {
     return path.join(this.o.dir, `${id}.html`)
   }
 
-  /** Save an artifact from a reply ({ kind, lang, title, content } + who made it). Returns the stored entry. */
+  /**
+   * Save an artifact from a reply ({ kind, lang, title, content } + who made it and in which conversation).
+   * The same title again in the same conversation is a new version of that artifact: it replaces it in place.
+   * Returns the stored entry (with `version`).
+   */
   add(a, extra = {}) {
-    const entry = { id: this.o.uid(), kind: a.kind, lang: a.lang || '', title: a.title, content: a.content, ts: this.now(), ...extra }
+    const old = extra.session ? this.list().find((x) => x.session === extra.session && x.title === a.title) : null
+    const entry = old
+      ? { ...old, ...extra, kind: a.kind, lang: a.lang || '', content: a.content, ts: this.now(), version: (old.version || 1) + 1 }
+      : { id: this.o.uid(), kind: a.kind, lang: a.lang || '', title: a.title, content: a.content, ts: this.now(), version: 1, ...extra }
     fs.mkdirSync(this.o.dir, { recursive: true })
     fs.writeFileSync(this.pagePath(entry.id), pageFor(entry), 'utf8')
-    const list = [entry, ...this.list()]
+    const list = [entry, ...this.list().filter((x) => x.id !== entry.id)]
     for (const old of list.splice(MAX_KEPT)) this.dropFile(old.id)
     this.o.set(list)
     return entry
@@ -180,9 +191,9 @@ class ArtifactStore {
     return file
   }
 
-  /** What the panel and the board need, without the content. */
+  /** What the panel and the board need, without the content. The url changes with each version. */
   static meta(a, url) {
-    return { id: a.id, kind: a.kind, lang: a.lang, title: a.title, ts: a.ts, by: a.by || '', size: a.content.length, url }
+    return { id: a.id, kind: a.kind, lang: a.lang, title: a.title, ts: a.ts, by: a.by || '', version: a.version || 1, size: a.content.length, url: url ? `${url}?v=${a.ts}` : '' }
   }
 }
 
