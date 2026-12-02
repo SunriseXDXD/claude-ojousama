@@ -68,15 +68,15 @@
     "drag": {
       "file": "drag.png",
       "frames": 4,
-      "w": 106,
+      "w": 107,
       "h": 120,
       "fps": 5,
       "loop": true,
       "rope": [
         86,
-        83,
+        85,
         86,
-        84
+        85
       ]
     },
     "dangle": {
@@ -244,7 +244,7 @@
     "clean": {
       "file": "clean.png",
       "frames": 4,
-      "w": 98,
+      "w": 103,
       "h": 112,
       "fps": 6,
       "loop": true
@@ -382,7 +382,7 @@
     "tumble": {
       "file": "tumble.png",
       "frames": 4,
-      "w": 105,
+      "w": 131,
       "h": 108,
       "fps": 3,
       "loop": false
@@ -398,7 +398,7 @@
     "pet": {
       "file": "pet.png",
       "frames": 4,
-      "w": 101,
+      "w": 102,
       "h": 110,
       "fps": 3,
       "loop": true
@@ -406,7 +406,7 @@
     "magic": {
       "file": "magic.png",
       "frames": 4,
-      "w": 92,
+      "w": 112,
       "h": 122,
       "fps": 6,
       "loop": true

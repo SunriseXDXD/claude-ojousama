@@ -16,6 +16,10 @@ head.png and tray.png cut from the wave frame. Animations without a sheet yet ke
 Frames drawn slightly off their cells drift sideways, which plays as shaking; processing lines up the
 frames of in-place animations automatically. To steady strips that are already built:
   python3 tools/process_sprites.py --stabilize assets/sprites assets/characters/dragon/sprites
+
+A lock of hair reaching past a frame's edge is cut off by the slicing; processing gives such pieces back to
+their own frame. To redo finished strips from an older copy of them (a folder with the strips and manifest):
+  python3 tools/process_sprites.py --recut assets/sprites /tmp/old-sprites phone tumble
 """
 import json
 import os
@@ -134,21 +138,73 @@ def cut_points(a):
     return cuts
 
 
+def split_frames(a, cuts, share=0.3):
+    """Cut a row of frames at the x positions `cuts`. A small piece a cut slices off (a lock of hair or the end of
+    a rope reaching into the next cell) goes back whole to the frame holding most of it, instead of staying behind
+    as a stray in the neighbour and leaving a flat-cut edge in its own frame. When the part on the wrong side of
+    the cut is bigger than `share` of a frame (frames that touch along a whole edge), the cut stays. Frames come back the same width, padded where
+    pieces stick out."""
+    from collections import deque
+
+    h, w = a.shape[:2]
+    op = a[..., 3] > 0
+    n = len(cuts) - 1
+    cell_of = lambda x: min(n - 1, max(0, int(np.searchsorted(cuts, x, side="right")) - 1))  # noqa: E731
+    limit = max(8, int(share * min(int(op[:, cuts[i] : cuts[i + 1]].sum()) for i in range(n))))
+    seen = np.zeros_like(op)
+    moves = []
+    for c in cuts[1:-1]:
+        for x0 in (c - 1, c):
+            if not 0 <= x0 < w:
+                continue
+            for y0 in np.nonzero(op[:, x0])[0]:
+                if seen[y0, x0]:
+                    continue
+                seen[y0, x0] = True
+                q, pts = deque([(y0, x0)]), []
+                while q:
+                    y, x = q.popleft()
+                    pts.append((y, x))
+                    for ny in (y - 1, y, y + 1):
+                        for nx in (x - 1, x, x + 1):
+                            if 0 <= ny < h and 0 <= nx < w and op[ny, nx] and not seen[ny, nx]:
+                                seen[ny, nx] = True
+                                q.append((ny, nx))
+                counts = {}
+                for _, x in pts:
+                    counts[cell_of(x)] = counts.get(cell_of(x), 0) + 1
+                owner = max(counts, key=counts.get)
+                if len(counts) > 1 and len(pts) - counts[owner] <= limit:
+                    moves.append((pts, owner))
+    pad = 0
+    for pts, owner in moves:
+        xs = [x for _, x in pts]
+        pad = max(pad, cuts[owner] - min(xs), max(xs) + 1 - cuts[owner + 1])
+    width = max(cuts[i + 1] - cuts[i] for i in range(n)) + 2 * pad
+    cells = []
+    for i in range(n):
+        c = np.zeros((h, width, 4), np.uint8)
+        c[:, pad : pad + cuts[i + 1] - cuts[i]] = a[:, cuts[i] : cuts[i + 1]]
+        cells.append(c)
+    for pts, owner in moves:
+        for y, x in pts:
+            src = cell_of(x)
+            if src != owner:
+                cells[src][y, x - cuts[src] + pad] = 0
+                cells[owner][y, x - cuts[owner] + pad] = a[y, x]
+    return cells
+
+
 def load_cells(name):
     a = np.array(Image.open(os.path.join(RAW, name + ".png")).convert("RGBA"))
     if KEYED:
         a = key_background(a)
     h, w, _ = a.shape
     cuts = cut_points(a) if KEYED else [int(round(i * w / CELLS)) for i in range(CELLS + 1)]
-    cells = []
-    for i in range(CELLS):
-        c = a[:, cuts[i] : cuts[i + 1]].copy()
-        alpha = c[..., 3]
-        c[..., 3] = np.where(alpha >= ALPHA_CUT, 255, 0).astype(np.uint8)
-        c[c[..., 3] == 0] = 0
-        cells.append(c)
-    width = min(c.shape[1] for c in cells)
-    return [c[:, :width] for c in cells]
+    a = a.copy()
+    a[..., 3] = np.where(a[..., 3] >= ALPHA_CUT, 255, 0).astype(np.uint8)
+    a[a[..., 3] == 0] = 0
+    return split_frames(a, cuts)
 
 
 def union_box(cells):
@@ -305,6 +361,37 @@ def stabilize(name, frames):
         placed.append(out)
     cols = np.nonzero(np.any([p[..., 3].any(axis=0) for p in placed], axis=0))[0]
     return [p[:, cols.min() : cols.max() + 1] for p in placed], shifts
+
+
+def recut(folder, source, names):
+    """Rebuild finished strips from older ones (`source`: a folder with that strip and its manifest), giving the
+    pieces a frame boundary sliced off back to their frames, then steadying them as usual."""
+    with open(os.path.join(source, "manifest.json"), encoding="utf8") as fh_:
+        old = json.load(fh_)["anims"]
+    man_path = os.path.join(folder, "manifest.json")
+    with open(man_path, encoding="utf8") as fh_:
+        manifest = json.load(fh_)
+    for name in names:
+        e = old[name]
+        strip = np.array(Image.open(os.path.join(source, e["file"])).convert("RGBA"))
+        cuts = [i * e["w"] for i in range(e["frames"] + 1)]
+        frames = split_frames(strip, cuts)
+        cols = np.nonzero(np.any([f[..., 3].any(axis=0) for f in frames], axis=0))[0]
+        frames = [f[:, cols.min() : cols.max() + 1] for f in frames]
+        frames, _ = stabilize(name, frames)
+        fw = frames[0].shape[1]
+        Image.fromarray(np.concatenate(frames, axis=1), "RGBA").save(os.path.join(folder, e["file"]))
+        entry = {**manifest["anims"].get(name, e), "w": fw, "h": frames[0].shape[0], "frames": len(frames)}
+        if name == "drag":
+            entry["rope"] = rope_points(frames)
+        if name == "sit":
+            entry["sink"] = seat_sink(frames)
+        if name == "sign":
+            entry["boards"] = board_rects(frames)
+        manifest["anims"][name] = entry
+        print(f"  {name}: {len(frames)} x {fw}x{frames[0].shape[0]} (was {e['w']} wide)")
+    with open(man_path, "w", encoding="utf8") as fh_:
+        json.dump(manifest, fh_, indent=2)
 
 
 def stabilize_dir(folder):
@@ -560,6 +647,8 @@ def character(char, only):
 
 
 def main():
+    if len(sys.argv) > 4 and sys.argv[1] == "--recut":
+        return recut(sys.argv[2], sys.argv[3], sys.argv[4:])
     if len(sys.argv) > 2 and sys.argv[1] == "--stabilize":
         for folder in sys.argv[2:]:
             stabilize_dir(folder)

@@ -60,7 +60,7 @@
     "walk": {
       "file": "walk.png",
       "frames": 4,
-      "w": 91,
+      "w": 92,
       "h": 119,
       "fps": 7,
       "loop": true
@@ -68,15 +68,15 @@
     "drag": {
       "file": "drag.png",
       "frames": 4,
-      "w": 109,
+      "w": 111,
       "h": 111,
       "fps": 5,
       "loop": true,
       "rope": [
+        55,
         75,
-        74,
-        75,
-        75
+        76,
+        76
       ]
     },
     "dangle": {
@@ -115,7 +115,7 @@
     "magnify": {
       "file": "magnify.png",
       "frames": 4,
-      "w": 100,
+      "w": 102,
       "h": 124,
       "fps": 4,
       "loop": true
@@ -236,7 +236,7 @@
     "phone": {
       "file": "phone.png",
       "frames": 4,
-      "w": 112,
+      "w": 96,
       "h": 129,
       "fps": 3,
       "loop": true
@@ -244,7 +244,7 @@
     "clean": {
       "file": "clean.png",
       "frames": 4,
-      "w": 106,
+      "w": 107,
       "h": 112,
       "fps": 6,
       "loop": true
@@ -308,7 +308,7 @@
     "laugh": {
       "file": "laugh.png",
       "frames": 4,
-      "w": 106,
+      "w": 108,
       "h": 127,
       "fps": 6,
       "loop": true
@@ -382,7 +382,7 @@
     "tumble": {
       "file": "tumble.png",
       "frames": 4,
-      "w": 107,
+      "w": 121,
       "h": 104,
       "fps": 3,
       "loop": false
@@ -398,7 +398,7 @@
     "pet": {
       "file": "pet.png",
       "frames": 4,
-      "w": 105,
+      "w": 107,
       "h": 106,
       "fps": 3,
       "loop": true
@@ -406,7 +406,7 @@
     "magic": {
       "file": "magic.png",
       "frames": 4,
-      "w": 107,
+      "w": 113,
       "h": 128,
       "fps": 6,
       "loop": true
