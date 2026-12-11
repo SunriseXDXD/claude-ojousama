@@ -393,8 +393,8 @@ function showWriting(text) {
 
 const boardOn = () => !!board && S().boardAuto !== false
 /**
- * Long text and changed code are written on the blackboard she pulls out; the bubble keeps the first
- * sentence. Returns what the bubble should say. id: reuse to keep writing on the same board (streaming).
+ * Math, code, tables, very long text and changed files are written on the blackboard she pulls out; the
+ * bubble keeps the first sentence. Ordinary replies stay whole in the bubble. Returns what the bubble should say. id: reuse to keep writing on the same board (streaming).
  */
 function toBoard(text, { id, title, diffs = [], live = false, artifacts: made = [] } = {}) {
   text = String(text == null ? '' : text)
@@ -484,7 +484,7 @@ function say(text, { ttl, buttons, sticky, board: onBoard } = {}) {
   const id = uid('b')
   dropPending()
   // A bubble that points at the blackboard stays long enough to be noticed.
-  const life = sticky ? 0 : ttl != null ? ttl : Math.max(text !== full ? 12000 : 0, Math.min(20000, 3500 + text.length * 140))
+  const life = sticky ? 0 : ttl != null ? ttl : Math.max(text !== full ? 12000 : 0, Math.min(40000, 3500 + text.length * 140))
   state.bubbleUntil = life ? Date.now() + life : Infinity
   state.askOpen = buttons && buttons.length ? id : null
   sendPet({ type: 'say', id, text, buttons: buttons || [], ttl: life })

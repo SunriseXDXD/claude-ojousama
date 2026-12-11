@@ -114,7 +114,7 @@ const EN = {
   开机自动启动: 'Start at login',
   剪贴板快捷键: 'Clipboard hotkey',
   留空关闭: 'Leave empty to turn off',
-  '长回复和改过的代码写到小黑板上（气泡只留开头一两句）': 'Write long replies and edited code on the blackboard (the bubble keeps only the first sentence or two)',
+  '公式、代码对比、表格和改过的文件写到小黑板上（普通回答留在气泡里）': 'Put math, code comparisons, tables and edited files on the blackboard (ordinary replies stay in the bubble)',
   '黑板没人看时，多少秒后自动收起（0 = 不自动收起）': 'Hide the blackboard after this many idle seconds (0 = never)',
   'AI 内核': 'AI core',
   '用哪个 AI（换 AI 就换了一个她）': 'Which AI (another AI is another girl)',

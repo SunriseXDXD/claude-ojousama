@@ -5,10 +5,18 @@ const B = require('../src/main/blackboard')
 
 // ---- what goes on the board, and what stays in the bubble
 assert.equal(B.needsBoard('好的，记下了。'), false)
-assert.equal(B.needsBoard('字'.repeat(161)), true)
+assert.equal(B.needsBoard('字'.repeat(200)), false, 'a few ordinary sentences stay in the bubble')
+assert.equal(B.needsBoard('字'.repeat(B.LONG_CHARS + 1)), true, 'far too long for a bubble')
 assert.equal(B.needsBoard('看这段：\n```js\nlet a = 1\n```'), true, 'code always goes on the board')
-assert.equal(B.needsBoard('1\n2\n3\n4\n5\n6\n7'), false)
-assert.equal(B.needsBoard('1\n2\n3\n4\n5\n6\n7\n8'), true)
+assert.equal(B.needsBoard('1\n2\n3\n4\n5\n6\n7\n8'), false)
+assert.equal(B.needsBoard(Array.from({ length: 15 }, (_, i) => i).join('\n')), true)
+assert.equal(B.needsBoard('导数是 $2x$，所以极小值在 0。'), true, 'inline LaTeX goes on the board')
+assert.equal(B.needsBoard('结论：\n$$\n\\int_0^1 x\\,dx = \\frac12\n$$'), true, 'display LaTeX goes on the board')
+assert.equal(B.needsBoard('也可以写 \\(a^2+b^2=c^2\\)。'), true)
+assert.equal(B.needsBoard('It costs $5 and that one is $10.'), false, 'prices are not math')
+assert.equal(B.needsBoard('变量名叫 `$x$` 就行。'), false, 'dollar signs in inline code are not math')
+assert.equal(B.needsBoard('| a | b |\n|---|---|\n| 1 | 2 |'), true, 'tables go on the board')
+assert.equal(B.briefOf('勾股定理是 $a^2+b^2=c^2$。\n\n$$\nc=\\sqrt{a^2+b^2}\n$$'), '勾股定理是 a^2+b^2=c^2。')
 assert.equal(B.briefOf('## 结论\n\n**改好了**。问题出在 `add` 用了减号，细节如下：\n\n```js\nx\n```'), '改好了。问题出在 add 用了减号，细节如下：')
 assert.equal(B.briefOf('哼，查到了。\n\n1. 第一点\n2. 第二点'), '哼，查到了。 第一点')
 assert.equal(B.briefOf('```js\nonly code\n```'), '', 'nothing to say: the caller adds its own hint')
@@ -16,6 +24,27 @@ assert.equal(B.briefOf('# 只有标题'), '只有标题')
 const cut = B.briefOf('This sentence keeps going and going and going far past the limit of seventy characters for sure. Second.')
 assert.ok(cut.length <= 70 && cut.endsWith('…'))
 assert.equal(B.briefOf('第一句。第二句也不长。' + '第三句很长'.repeat(20)), '第一句。第二句也不长。')
+
+// ---- math on the board: drawn by the vendored KaTeX the board page loads; elsewhere left as written
+{
+  const fs = require('fs')
+  const path = require('path')
+  const md = require('../src/renderer/markdown')
+  const plain = md.markdown('设 $x^2$ 为正。价格 $5 和 $10。\n\n$$\n\\frac{1}{2}\n$$')
+  assert.ok(plain.includes('$x^2$') && plain.includes('$5 和 $10') && !plain.includes('katex'), 'no KaTeX: source text stays')
+  const html = fs.readFileSync(path.join(__dirname, '../src/renderer/board.html'), 'utf8')
+  for (const f of ['vendor/katex/katex.min.js', 'vendor/katex/katex.min.css']) {
+    assert.ok(html.includes(f), f)
+    assert.ok(fs.existsSync(path.join(__dirname, '../src/renderer', f)), f)
+  }
+  assert.ok(fs.existsSync(path.join(__dirname, '../src/renderer/vendor/katex/fonts/KaTeX_Main-Regular.woff2')))
+  global.katex = require('../src/renderer/vendor/katex/katex.min.js')
+  const drawn = md.markdown('导数是 $2x$。\n\n$$\n\\int_0^1 x\\,dx = \\frac12\n$$\n\n- 代码 `$a$` 不算\n- 价格 $5 和 $10')
+  delete global.katex
+  assert.ok(/导数是 <span class="katex">/.test(drawn), 'inline math drawn')
+  assert.ok(/<div class="math"><span class="katex-display">/.test(drawn), 'display math drawn as its own block')
+  assert.ok(drawn.includes('<code>$a$</code>') && drawn.includes('$5 和 $10'), 'code and prices untouched')
+}
 
 // ---- diffs
 const edit = B.patchFromResult({

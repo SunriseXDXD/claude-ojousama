@@ -1,27 +1,43 @@
 'use strict'
 const { T, isZh } = require('./i18n')
+const { MATH_RE } = require('../renderer/markdown')
 // The blackboard: a window she pulls out beside her for long text and for code she changed
 // (GitHub-style red/green diffs). The speech bubble keeps only the first sentence. It stays hidden
 // while there is nothing to show and puts itself away when nobody looks at it.
 
-const LONG_CHARS = 160
-const LONG_CHARS_EN = 450 // about as much said in English
-const LONG_LINES = 7
+// Plain prose stays in her speech bubble (it scrolls, and a click opens the full reply in the panel); only
+// text that would be unreadable there goes on the board.
+const LONG_CHARS = 420
+const LONG_CHARS_EN = 1100 // about as much said in English
+const LONG_LINES = 14
 const MAX_DIFF_LINES = 600 // per changed file
 const MAX_ENTRIES = 12
 
 // ---------------------------------------------------------------- text: what belongs on the board
 
-/** Long, multi-line or code-carrying text is written on the board instead of the bubble. */
+const TABLE = /^\s*\|.*\|\s*\n\s*\|?[\s:|-]+\|?\s*$/m
+/** TeX math anywhere outside inline code ($…$, $$…$$, \(…\), \[…\]). */
+function hasMath(text) {
+  for (const m of String(text).matchAll(MATH_RE)) if (!m[1]) return true
+  return false
+}
+
+/**
+ * Only what a bubble can't show goes on the board: code, math (LaTeX), tables, or a reply far too long to
+ * read in a bubble. Ordinary sentences, even several of them, stay in the bubble.
+ */
 function needsBoard(text) {
   const t = String(text || '')
-  return /```/.test(t) || t.length > (isZh() ? LONG_CHARS : LONG_CHARS_EN) || t.split('\n').filter((l) => l.trim()).length > LONG_LINES
+  return /```/.test(t) || TABLE.test(t) || hasMath(t) || t.length > (isZh() ? LONG_CHARS : LONG_CHARS_EN) || t.split('\n').filter((l) => l.trim()).length > LONG_LINES
 }
 
 /** The first sentence or two (plain text, at most `max` characters) for the bubble. Headings are skipped. */
 function briefOf(text, max = isZh() ? 70 : 160) {
   const lines = String(text || '')
     .replace(/```[\s\S]*?(```|$)/g, '\n')
+    .replace(/\$\$[\s\S]*?\$\$|\\\[[\s\S]*?\\\]/g, '\n')
+    .replace(/\\\(([\s\S]*?)\\\)/g, '$1')
+    .replace(/(?<![\\\w$])\$(?=[^\s$])([^$\n`\u3000-\u9fff\uff00-\uffef]+?)(?<=[^\s\\])\$(?!\d)/g, '$1')
     .split('\n')
     .filter((l) => l.trim() && !/^\s{0,3}#{1,6}\s/.test(l) && !/^\s*\|?[\s:|-]+\|?\s*$/.test(l))
     .map((l) => l.replace(/^\s{0,3}([-*+]|\d+[.)]|>)\s+/, '').replace(/[*_`]/g, '').trim())

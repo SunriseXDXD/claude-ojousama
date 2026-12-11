@@ -199,6 +199,24 @@ footer .muted {
   padding: 2px 8px;
   text-align: left;
 }
+/* ---- math (KaTeX), written in chalk */
+.md .katex {
+  font-size: 1.12em;
+  color: #fffbe8;
+}
+.md .math {
+  margin: 4px 0 12px;
+  padding: 2px 0;
+  overflow-x: auto;
+  overflow-y: hidden;
+  text-align: center;
+}
+.md .math .katex-display {
+  margin: 0;
+}
+.md code.tex {
+  white-space: pre-wrap;
+}
 
 /* ---- code changes, GitHub style */
 .diff {
