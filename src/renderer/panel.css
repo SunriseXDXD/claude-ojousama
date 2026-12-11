@@ -146,6 +146,29 @@ main {
   color: #a08672;
   margin-top: 2px;
 }
+/* ▶ replay: she says that reply / activity again */
+button.replay {
+  flex: none;
+  margin-left: 6px;
+  padding: 0 5px;
+  min-width: 0;
+  font-size: 9px;
+  line-height: 15px;
+  vertical-align: middle;
+  opacity: 0.55;
+}
+button.replay:hover,
+button.replay:focus-visible {
+  opacity: 1;
+}
+button.replay.done {
+  opacity: 1;
+  background: #b8e6a0;
+}
+button.replay.busy {
+  opacity: 1;
+  background: #ffd0c4;
+}
 .composer {
   border-top: 2px solid #3b2a20;
   padding: 8px 10px;

@@ -33,6 +33,20 @@ function formatText(raw) {
     .map((p, i) => (i % 2 ? `<pre>${escapeHtml(p.replace(/\n$/, ''))}</pre>` : escapeHtml(p).replace(/`([^`\n]+)`/g, '<code>$1</code>').replace(/\*\*([^*\n]+)\*\*/g, '<b>$1</b>')))
     .join('')
 }
+/** ▶ beside a reply or an activity: she says it again (refused while she is busy answering). */
+function replayButton(channel, ts, title) {
+  return el('button', {
+    class: 'replay', type: 'button', title, 'aria-label': title,
+    onclick: async (e) => {
+      e.stopPropagation()
+      const b = e.currentTarget
+      const ok = await pet.invoke(channel, ts).catch(() => false)
+      b.classList.add(ok ? 'done' : 'busy')
+      b.title = ok ? title : T('她正在说话，等一下再试', "She's busy talking; try again in a moment")
+      setTimeout(() => (b.classList.remove('done', 'busy'), (b.title = title)), 1500)
+    },
+  }, '▶')
+}
 function el(tag, attrs = {}, ...children) {
   const e = document.createElement(tag)
   for (const [k, v] of Object.entries(attrs)) {
@@ -77,7 +91,9 @@ function renderChat() {
       const a = (snap.artifacts || []).find((x) => x.id === id)
       div.append(el('button', { class: 'art-chip', type: 'button', disabled: a ? null : '', onclick: () => a && showTab('artifacts:' + id) }, a ? `🎨 ${a.title}` : T('🎨（已删除）', '🎨 (deleted)')))
     }
-    div.insertAdjacentHTML('beforeend', `<time>${fmt(m.ts)}</time>`)
+    const time = el('time', {}, fmt(m.ts))
+    if (m.role !== 'user') time.append(replayButton('chat:replay', m.ts, T('让她再说一遍', 'Have her say it again')))
+    div.append(time)
     box.append(div)
   }
   if (atBottom || renderedChatCount < 0) box.scrollTop = box.scrollHeight
@@ -285,7 +301,7 @@ function renderActivity() {
   list.innerHTML = ''
   const acts = snap.activity || []
   if (!acts.length) list.append(el('li', { class: 'empty' }, T('她还没有自己做过什么～', "She hasn't done anything on her own yet~")))
-  for (const a of acts.slice(0, 80)) list.append(el('li', {}, el('span', { class: 'icon' }, a.icon || '•'), el('span', { class: 'txt' }, a.text), el('span', { class: 'due' }, fmt(a.ts))))
+  for (const a of acts.slice(0, 80)) list.append(el('li', {}, el('span', { class: 'icon' }, a.icon || '•'), el('span', { class: 'txt' }, a.text), el('span', { class: 'due' }, fmt(a.ts)), replayButton('activity:replay', a.ts, T('让她再说一遍', 'Have her say it again'))))
   const ml = $('#mem-list')
   ml.innerHTML = ''
   const mems = snap.memories || []

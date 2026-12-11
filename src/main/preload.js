@@ -62,6 +62,8 @@ const INVOKE = [
   'memory:add',
   'memory:remove',
   'activity:clear',
+  'activity:replay',
+  'chat:replay',
   'look:now',
   'screen:permission',
   'screen:pause',

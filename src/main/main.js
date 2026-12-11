@@ -126,9 +126,9 @@ const watchFolders = () => {
 
 const ACT_ICON = { remind: '⏰', nag: '🔔', todo: '📝', note: '📌', move: '📦', tidy: '🧹', prank: '😜', goal: '🎯', remark: '💬', task: '🛠️', memory: '🧠', ask: '❓', catchup: '👋', look: '👀', growth: '🌱', suggest: '💡', weather: '☂️', update: '🎁', stock: '📈', artifact: '🎨' }
 /** Activity feed (the panel's "动态" tab): what she did on her own and why. */
-function logActivity(kind, text) {
+function logActivity(kind, text, extra = null) {
   const list = store.get('activity')
-  list.unshift({ ts: Date.now(), kind, icon: ACT_ICON[kind] || '•', text: String(text).slice(0, 200) })
+  list.unshift({ ts: Date.now(), kind, icon: ACT_ICON[kind] || '•', text: String(text).slice(0, 200), ...(extra || {}) })
   store.set('activity', list.slice(0, 200))
   broadcast()
 }
@@ -420,7 +420,7 @@ function takeArtifacts(text, session = '') {
   const found = extractArtifacts(text)
   if (!found.artifacts.length || !artifacts) return { text: found.text.replace(/\[\[artifact:\d+\]\]/g, '').trim(), made: [] }
   const made = found.artifacts.map((a) => artifacts.add(a, { by: P.name(), backend: backend().id, ...(session ? { session } : {}) }))
-  for (const a of made) logActivity('artifact', a.version > 1 ? T(`改了「${a.title}」（第 ${a.version} 版）`, `Revised "${a.title}" (v${a.version})`) : T(`做了「${a.title}」`, `Made "${a.title}"`))
+  for (const a of made) logActivity('artifact', a.version > 1 ? T(`改了「${a.title}」（第 ${a.version} 版）`, `Revised "${a.title}" (v${a.version})`) : T(`做了「${a.title}」`, `Made "${a.title}"`), { artifact: a.id })
   const rest = found.text.replace(/\n?\[\[artifact:\d+\]\]\n?/g, '\n').replace(/\n{3,}/g, '\n\n').trim()
   return { text: rest, made }
 }
@@ -469,6 +469,31 @@ function diffItem(d) {
 function showBoard() {
   if (board && board.show()) return
   say(T('黑板上什么都没有。', "The blackboard is empty."), { ttl: 3000 })
+}
+
+// ---------------------------------------------------------------- replay (panel: ▶ beside a reply or an activity)
+
+/**
+ * She says one of her past replies again: the bubble, and the blackboard when it held math, code or a table,
+ * with the artifacts made in that reply. Not while she is answering (that would cut her off).
+ */
+function replayMessage(ts) {
+  const m = (store.get('chat').messages || []).find((x) => x.ts === ts && x.role !== 'user')
+  if (!m || state.chatRun) return false
+  const made = (m.artifacts || []).map((id) => artifacts && artifacts.get(id)).filter(Boolean)
+  const text = String(m.text || '').trim()
+  if (!text && !made.length) return false
+  say(text, { board: { id: 'replay-' + m.ts, artifacts: made } })
+  return true
+}
+/** She tells you again what she did (with its time); an artifact she made comes back on the blackboard. */
+function replayActivity(ts) {
+  const a = (store.get('activity') || []).find((x) => x.ts === ts)
+  if (!a || state.chatRun) return false
+  const made = a.artifact && artifacts ? [artifacts.get(a.artifact)].filter(Boolean) : []
+  const today = new Date(a.ts).toDateString() === new Date().toDateString()
+  say(`${a.icon || '•'} ${T(`（${P.fmtTime(a.ts, !today)}）`, `(${P.fmtTime(a.ts, !today)}) `)}${a.text}`, { ttl: 8000, board: made.length ? { id: 'replay-' + a.ts, artifacts: made } : {} })
+  return true
 }
 
 /** say() result when another bubble (or hush) took the bubble away before the user answered. */
@@ -3734,6 +3759,8 @@ function wireIpc() {
     return weather.refresh().then(() => broadcast())
   })
   ipcMain.handle('memory:remove', (_e, id) => removeMemory(id))
+  ipcMain.handle('chat:replay', (_e, ts) => replayMessage(Number(ts)))
+  ipcMain.handle('activity:replay', (_e, ts) => replayActivity(Number(ts)))
   ipcMain.handle('activity:clear', () => {
     store.set('activity', [])
     broadcast()
@@ -3956,7 +3983,7 @@ if (!app.requestSingleInstanceLock()) {
         showSign, idleScene, weatherTick, updater: () => updater, updateTick, announceUpdate, checkUpdateNow,
         proactive: () => proactive,
         handleInput, currentBase, heldEmotion, holdEmotion, endHeld,
-        board: () => board, toBoard, showBoard, startRun,
+        board: () => board, toBoard, showBoard, startRun, replayMessage, replayActivity,
         stocks: () => stocks, runStockScan, analyzeStock, stockTick,
         win: () => petWin,
         panel: () => panelWin,

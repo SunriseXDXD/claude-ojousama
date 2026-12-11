@@ -69,7 +69,7 @@ globalThis.testMain = {
   startRun, snapshot, glance, setSettings, refreshScreenCapabilities, createPetWindow, togglePet,
   chatTurn, swapChat, artifactEvent,
   setArtifacts(a) { artifacts = a },
-  state, controller, currentBase, heldEmotion, holdEmotion, endHeld, reactionFor, runActions, say, toBoard,
+  state, controller, currentBase, heldEmotion, holdEmotion, endHeld, reactionFor, runActions, say, toBoard, replayMessage, replayActivity,
   setBoard(b) { board = b },
   initialize(data, sense) {
     store = { get: k => data[k], set: (k,v) => data[k]=v, patch: (k,p) => data[k]={...data[k],...p} };
@@ -192,6 +192,26 @@ main.initialize(data, sense)
   assert.equal(bubbles.at(-1), long, 'turned off in settings: everything stays in the bubble')
   assert.equal(written.length, 2)
   data.settings.boardAuto = true
+  // Replay (▶ in the panel): a past reply is said again, math goes back on the board; an activity is retold.
+  const savedChat = data.chat, savedActs = data.activity
+  data.chat = { messages: [{ role: 'user', text: '求导', ts: 101 }, { role: 'assistant', text: '导数是 $2x$。', ts: 102 }, { role: 'assistant', text: '哼，记住了。', ts: 103 }] }
+  data.activity = [{ ts: 201, kind: 'memory', icon: '🧠', text: '记住了：喜欢猫' }]
+  assert.equal(main.replayMessage(101), false, 'only her own replies are replayed')
+  assert.equal(main.replayMessage(999), false)
+  const before = written.length
+  assert.equal(main.replayMessage(103), true)
+  assert.equal(bubbles.at(-1), '哼，记住了。')
+  assert.equal(written.length, before, 'a plain reply stays in the bubble')
+  assert.equal(main.replayMessage(102), true)
+  assert.equal(written.at(-1).entry.id, 'replay-102', 'math goes back on the board')
+  assert.equal(main.replayActivity(201), true)
+  assert.ok(bubbles.at(-1).startsWith('🧠') && bubbles.at(-1).endsWith('记住了：喜欢猫'))
+  main.state.chatRun = {}
+  assert.equal(main.replayMessage(103), false, 'not while she is answering')
+  assert.equal(main.replayActivity(201), false)
+  main.state.chatRun = null
+  data.chat = savedChat
+  data.activity = savedActs
   main.setBoard(undefined)
   assert.equal(desktopMode('linux',{WAYLAND_DISPLAY:'wayland-0',DISPLAY:':1'}).xwayland,true)
   assert.equal(desktopMode('linux',{WAYLAND_DISPLAY:'wayland-0'}).floating,false)
