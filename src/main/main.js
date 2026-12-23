@@ -1278,11 +1278,16 @@ async function chatTurn(job) {
     if (!heldEmotion()) once('happy', 1)
     gainXp(2, T('聊天', 'chatting'))
     if (Date.now() - started > 60000) notify(T(`哼，${P.me()}做完了`, "Hmph, I'm done"), short(text || job.display || job.text, 80))
-    await runActions(actions.filter((a) => a !== ask))
+    const oops = failureText(await runActions(actions.filter((a) => a !== ask)), parsed.bad)
+    if (oops && epoch === state.chatEpoch) {
+      addChat('note', oops)
+      // In the same bubble as a short answer, so that one can still be read; a long one is on the board anyway.
+      if (!ask) say([needsBoard(text) || text.length > 200 ? '' : text, oops].filter(Boolean).join('\n\n'), { board: false, ttl: 15000 })
+    }
     // "Plan my day" ends with the fresh list pinned to the desktop.
     const has = (name) => actions.some((a) => a.action === name)
     if (job.postNote && has('todo.add') && !has('note.show') && rule('note') !== 'off') await postTodoNote({ quiet: true })
-    if (ask) presentAsk(text, ask, (choice) => chat(choice, { postNote: job.postNote }))
+    if (ask) presentAsk([text, oops].filter(Boolean).join('\n\n'), ask, (choice) => chat(choice, { postNote: job.postNote }))
   } else if (res.cancelled) {
     // The user pressed stop: nothing went wrong, and what she had said so far is kept.
     const half = liveText(turn.text || P.extractActions(res.final || '').text).trim()
@@ -1475,12 +1480,19 @@ const RUNNABLE_RE = /\.(exe|bat|cmd|com|ps1|psm1|vbs|vbe|js|jse|wsf|wsh|msi|msix
 /** Actions allowed from runs the user did not directly ask for (background tasks, remarks, check-ins). */
 const SAFE_BG_ACTIONS = ['todo.add', 'todo.done', 'remind', 'notify', 'emote', 'note.show', 'sign']
 
+/** Does what she promised. Returns what didn't work: [{ action, reason }], for the caller to own up to. */
 async function runActions(actions) {
+  const failed = []
+  const fail = (a, reason) => failed.push({ action: a.action, reason })
+  const noTime = (v) => T(`没看懂时间「${short(String(v || ''), 20)}」`, `I couldn't read the time "${short(String(v || ''), 20)}"`)
+  const noTodo = (a) => T(`没找到「${short(String(a.text || a.id || ''), 20)}」`, `I couldn't find "${short(String(a.text || a.id || ''), 20)}"`)
   for (const a of actions) {
     try {
       switch (a.action) {
         case 'todo.add': {
-          const t = addTodo(a.text, P.parseWhen(a.due))
+          const due = P.parseWhen(a.due)
+          const t = addTodo(a.text, due)
+          if (a.due && !due) fail(a, T('记下了，但', 'noted, but ') + noTime(a.due))
           chip(T(`📝 已记下：${short(t.text, 20)}`, `📝 Noted: ${short(t.text, 20)}`))
           setTimeout(() => chip(null), 4000)
           break
@@ -1488,11 +1500,13 @@ async function runActions(actions) {
         case 'todo.done': {
           const t = findTodo(a)
           if (t) updateTodo(t.id, { done: true, doneAt: Date.now() })
+          else fail(a, noTodo(a))
           break
         }
         case 'todo.remove': {
           const t = findTodo(a)
           if (t) removeTodo(t.id)
+          else fail(a, noTodo(a))
           break
         }
         case 'remind': {
@@ -1501,7 +1515,7 @@ async function runActions(actions) {
             addReminder(a.text, at, a.repeat)
             chip(T(`⏰ ${P.fmtTime(at)} 提醒你`, `⏰ Reminder at ${P.fmtTime(at)}`))
             setTimeout(() => chip(null), 4000)
-          }
+          } else fail(a, noTime(a.at || a.in))
           break
         }
         case 'emote':
@@ -1571,7 +1585,7 @@ async function runActions(actions) {
           if (a.text && addMemory(a.text, { kind: a.kind, weight: a.weight, source: 'chat' })) {
             chip(T(`🧠 记住了：${short(String(a.text), 18)}`, `🧠 Remembered: ${short(String(a.text), 18)}`))
             setTimeout(() => chip(null), 4000)
-          }
+          } else fail(a, T(`「${short(String(a.text || ''), 20)}」不适合长期记着`, `"${short(String(a.text || ''), 20)}" isn't something to keep`))
           break
         case 'memory.remove':
           if (a.id) removeMemory(String(a.id))
@@ -1600,8 +1614,17 @@ async function runActions(actions) {
       }
     } catch (e) {
       console.error('[action]', a, e)
+      fail(a, short(e.message, 60))
     }
   }
+  return failed
+}
+/** One line per promise that didn't work out, '' when all did. bad: action blocks that couldn't be read. */
+function failureText(failed, bad = []) {
+  const WHAT = { remind: T('提醒没设成', "Reminder not set"), 'memory.add': T('没记住', 'Not remembered'), 'todo.done': T('待办没勾上', 'To-do not ticked off'), 'todo.remove': T('待办没删掉', 'To-do not removed'), 'todo.add': T('待办没设好时间', 'To-do without its time') }
+  const lines = failed.map((f) => `${WHAT[f.action] || T('有件事没做成', "Something didn't work")}${T('：', ': ')}${f.reason}${T('。', '.')}`)
+  if (bad.length) lines.push(T(`还有 ${bad.length} 件事没做成：${P.me()}写的动作格式坏了，再说一次试试。`, `${bad.length} more didn't happen: I garbled the instruction. Please ask again.`))
+  return lines.join('\n')
 }
 
 // ---------------------------------------------------------------- pomodoro

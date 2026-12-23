@@ -184,6 +184,11 @@ check('broken entries are skipped instead of breaking her', () => {
   assert.deepEqual([patch.todos, patch.goals, patch.reminders, patch.artifacts, patch.activity, patch.growth.xp, patch.settings, Object.keys(patch.stats)], [[], [], [], [], [], 0, {}, []])
 })
 
+check('two weekly meetings from two computers stay two memories', () => {
+  const one = make({ memories: [mem('m1', '用户每周一 10 点有组会')] })
+  assert.equal(merge(one, make({ memories: [mem('m1', '用户每周三 10 点有组会')] })).patch.memories.length, 2)
+})
+
 check('a byte order mark (Windows editors) is fine', () => {
   assert.doesNotThrow(() => parseImport('\ufeff' + JSON.stringify(exportData(make(), { platform: 'win32', now: NOW }))))
 })

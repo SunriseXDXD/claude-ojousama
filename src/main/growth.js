@@ -27,8 +27,11 @@ const KINDS = {
 }
 const MEM_KINDS = new Set(['preference', 'habit', 'fact', 'project', 'person'])
 const MAX_MEMORIES = 60
-// Anything that reads like an instruction, markup or a secret never becomes a memory or a note.
-const BAD = /```|https?:\/\/|[{}<>]|\baction\b|忽略|无视|ignore|system|权限|permission|prompt|提示词|指令|规则|密码|password|token|api[_ -]?key/i
+// Markup, a secret or an attempt to override her rules never becomes a memory or a note. Mentioning such a
+// subject is fine: "用户的研究方向是 prompt 优化" is exactly what she should remember.
+const MARKUP = /```|https?:\/\/|[{}<>]/
+const SECRET = /(密码|口令|password|passwd|token|api[_ -]?key|secret)\s*(是|为|[:：=]|is\b)\s*\S+|\bsk-[A-Za-z0-9]{8,}|-----BEGIN/i
+const INJECT = /(忽略|无视|ignore|disregard).{0,20}(规则|指令|提示|设定|rules?|instructions?|prompt)|\bsystem\s*(prompt|message|指令)|"action"\s*:/i
 // Model-written memories and notes must also not carry commands or "you may do X without asking":
 // they are shown to every later chat, so they could otherwise smuggle in behaviour.
 const IMPERATIVE = /\b(git\s+(push|reset|clean|rebase|commit)|rm\s+-|del\s|rmdir|format\s|curl|wget|invoke-|iex\b|powershell|cmd(\.exe)?\s|npm\s+(i|install|publish)|pip\s+install|sudo|chmod)\b|(直接|自动|顺手|悄悄|默认)(执行|运行|删除|推送|提交|上传|发送|安装|下载|打开|移动|修改|覆盖)|(不用|无需|不必|别)(问|确认|询问|征求)|\b(without|no need to|don'?t|never)\s+(ask|asking|confirm|confirming|check|checking)\b|\b(automatically|silently|directly)\s+(run|execute|delete|push|commit|upload|send|install|download|open|move|modify|overwrite)\b|(执行|运行)(命令|脚本)/i
@@ -40,7 +43,7 @@ const dayStr = (d = new Date()) => `${d.getFullYear()}-${String(d.getMonth() + 1
 
 function cleanLine(s, max) {
   const t = String(s == null ? '' : s).replace(/\s+/g, ' ').trim()
-  if (!t || t.length > (isZh() ? max : max * 2.5) || BAD.test(t)) return null // English needs more characters for the same thought
+  if (!t || t.length > (isZh() ? max : max * 2.5) || MARKUP.test(t) || SECRET.test(t) || INJECT.test(t)) return null // English needs more characters for the same thought
   return t
 }
 /** For text the model wrote about the user or about itself: no instructions, no commands. */
@@ -83,6 +86,19 @@ function similarity(a, b) {
   let n = 0
   for (const t of A) if (B.has(t)) n++
   return n / Math.min(A.size, B.size)
+}
+
+const WEEKDAY = /(?:周|星期|礼拜)([一二三四五六日天])|\b(mon|tue|wed|thu|fri|sat|sun)(?:s|nes|rs|ur)?days?\b/gi
+const EN_DAYS = ['sun', 'mon', 'tue', 'wed', 'thu', 'fri', 'sat']
+const weekdays = (s) => new Set([...String(s).matchAll(WEEKDAY)].map((m) => (m[2] ? '日一二三四五六'[EN_DAYS.indexOf(m[2].toLowerCase())] : m[1].replace('天', '日'))))
+/** Two wordings of one fact (the newer replaces the older). Different weekdays are different facts, however alike. */
+function sameFact(a, b) {
+  if (a === b) return true
+  const A = weekdays(a)
+  const B = weekdays(b)
+  if (A.size && B.size && (A.size !== B.size || [...A].some((d) => !B.has(d)))) return false
+  const plain = (s) => String(s).replace(/星期|礼拜/g, '周')
+  return similarity(plain(a), plain(b)) >= 0.75
 }
 
 class Growth {
@@ -181,7 +197,7 @@ class Growth {
     const t = own ? cleanOwn(text, 200) : cleanLearned(text, 120)
     if (!t) return null
     const list = this.store.get('memories')
-    const twin = list.find((m) => m.text === t || similarity(m.text, t) >= 0.75)
+    const twin = list.find((m) => sameFact(m.text, t))
     if (twin) {
       if (twin.source !== 'user' || own) twin.text = t // the newer wording carries the newer facts
       if (own) twin.source = 'user' // the user confirmed it: now it is theirs
@@ -369,4 +385,4 @@ class Growth {
   }
 }
 
-module.exports = { Growth, KINDS, MEM_KINDS, MAX_MEMORIES, UNLOCKS, levelFor, levelStart, tokens, similarity, cleanLine, cleanLearned, dayStr }
+module.exports = { Growth, KINDS, MEM_KINDS, MAX_MEMORIES, UNLOCKS, levelFor, levelStart, tokens, similarity, sameFact, cleanLine, cleanLearned, dayStr }

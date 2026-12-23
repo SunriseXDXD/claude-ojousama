@@ -7,7 +7,7 @@ const fs = require('fs')
 const path = require('path')
 const { T } = require('./i18n')
 const { DEFAULTS } = require('./store')
-const { KINDS: HELP_KINDS, MAX_MEMORIES, MEM_KINDS, cleanLearned, levelFor, similarity } = require('./growth')
+const { KINDS: HELP_KINDS, MAX_MEMORIES, MEM_KINDS, cleanLearned, levelFor, sameFact } = require('./growth')
 const { KINDS: ARTIFACT_KINDS, MAX_KEPT } = require('./artifacts')
 const { DEFAULT_BLOCK } = require('./senses')
 const { normalizeEvery } = require('./goals')
@@ -99,7 +99,7 @@ function mergeMemories(local, incoming) {
     const text = own ? str(x.text, 200).trim() : cleanLearned(str(x.text), 300)
     if (!text) continue
     const m = { id: '', text, ts: num(x.ts), kind: MEM_KINDS.has(x.kind) ? x.kind : 'fact', weight: Math.max(1, Math.min(5, num(x.weight, 3))), source: own ? 'user' : str(x.source, 20) || 'chat', hits: num(x.hits) }
-    const twin = out.find((y) => y.text === text || similarity(y.text, text) >= 0.75)
+    const twin = out.find((y) => sameFact(y.text, text))
     if (!twin) {
       out.push({ ...m, id: nextId('m', out) })
       added++

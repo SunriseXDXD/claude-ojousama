@@ -3,6 +3,7 @@
 // Who she is comes from the active character (one per AI core, see characters/); the rules for
 // working with the user and the action protocol are the same for all of them.
 const { T, isZh, byLang, lang } = require('./i18n')
+const { parseWhen } = require('./when')
 
 const CHARACTERS = {
   ojousama: require('./characters/ojousama'),
@@ -224,6 +225,7 @@ function glancePrompt({ reason, app, title, ocr, extra }) {
  */
 function extractActions(text, { bare = false } = {}) {
   const actions = []
+  const bad = [] // what looked like an action but couldn't be read
   const push = (v) => (Array.isArray(v) ? v : [v]).forEach((a) => a && typeof a === 'object' && actions.push(a))
   const clean = String(text || '').replace(/```pet[^\n]*\n?([\s\S]*?)(```|$)/g, (_, body) => {
     const trimmed = body.trim()
@@ -231,16 +233,22 @@ function extractActions(text, { bare = false } = {}) {
       push(JSON.parse(trimmed))
       return ''
     } catch {}
+    const before = actions.length
+    const unread = []
     for (const line of trimmed.split('\n')) {
       const t = line.trim().replace(/,$/, '')
-      if (!t) continue
+      if (!t || /^[[\]]$/.test(t)) continue
       try {
         push(JSON.parse(t))
-      } catch {}
+      } catch {
+        unread.push(t)
+      }
     }
+    // One broken object spread over several lines is one problem, not five.
+    if (unread.length) bad.push(...(actions.length > before ? unread : [trimmed]).map((t) => t.slice(0, 200)))
     return ''
   })
-  if (!bare) return { text: clean.replace(/\n{3,}/g, '\n\n').trim(), actions }
+  if (!bare) return { text: clean.replace(/\n{3,}/g, '\n\n').trim(), actions, bad }
   // Models sometimes forget the fence: accept bare one-line action objects, never inside another block.
   let inFence = false
   const rest = clean
@@ -260,28 +268,7 @@ function extractActions(text, { bare = false } = {}) {
       }
     })
     .join('\n')
-  return { text: rest.replace(/\n{3,}/g, '\n\n').trim(), actions }
-}
-
-/** Parse "2026-10-25 17:00", ISO strings, "17:00" (today/tomorrow) or minutes offsets. */
-function parseWhen(at, inMinutes) {
-  if (inMinutes != null && !isNaN(Number(inMinutes))) return Date.now() + Number(inMinutes) * 60000
-  if (at == null || at === '') return null
-  if (typeof at === 'number') return at
-  const s = String(at).trim()
-  let m = s.match(/^(\d{1,2}):(\d{2})$/)
-  if (m) {
-    const d = new Date()
-    d.setHours(Number(m[1]), Number(m[2]), 0, 0)
-    if (d.getTime() < Date.now() - 60000) d.setDate(d.getDate() + 1)
-    return d.getTime()
-  }
-  m = s.match(/^(\d{4})-(\d{1,2})-(\d{1,2})[ T](\d{1,2}):(\d{2})/)
-  if (m && !/[zZ]|[+-]\d{2}:?\d{2}$/.test(s)) return new Date(+m[1], +m[2] - 1, +m[3], +m[4], +m[5]).getTime()
-  m = s.match(/^(\d{4})-(\d{1,2})-(\d{1,2})$/)
-  if (m) return new Date(+m[1], +m[2] - 1, +m[3], 9, 0).getTime()
-  const t = Date.parse(s)
-  return isNaN(t) ? null : t
+  return { text: rest.replace(/\n{3,}/g, '\n\n').trim(), actions, bad }
 }
 
 const pick = (arr) => arr[Math.floor(Math.random() * arr.length)]

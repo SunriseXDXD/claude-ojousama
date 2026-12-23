@@ -12,5 +12,30 @@ const ok =
   d.actions.length === 0 && // inside a json fence: never an action
   e.actions.length === 0 // chat replies (bare off): quoted JSON is just text
 console.log(JSON.stringify({ a: a.actions, b: b.actions, c: c.actions, d: d.actions, e: e.actions }))
+const assert = require('assert/strict')
+// Reminder times: what people and models actually write; anything else is null, never "now".
+const NOW = new Date(2026, 11, 23, 10, 0)
+const at = (d, h = 9, m = 0) => new Date(2026, 11, d, h, m).getTime()
+for (const [s, want] of [
+  ['明天 9:00', at(24)], ['tomorrow 9:00', at(24)], ['明天早上9点', at(24)], ['明天', at(24)], ['9:00 tomorrow', at(24)], ['Tomorrow at 9am', at(24)],
+  ['后天下午3点', at(25, 15)], ['大后天上午十点一刻', at(26, 10, 15)],
+  ['下午3点', at(23, 15)], ['3pm', at(23, 15)], ['下午三点', at(23, 15)], ['3:20 PM', at(23, 15, 20)], ['15:00', at(23, 15)], ['15：00', at(23, 15)],
+  ['今晚8点半', at(23, 20, 30)], ['tonight 8:30', at(23, 20, 30)], ['今晚12点', at(24, 0)], ['明晚', at(24, 20)], ['中午12点', at(23, 12)], ['12am', at(24, 0)],
+  ['9:00', at(24)], ['今天9点', at(23)], ['12月25日 14:30', at(25, 14, 30)],
+  ['30分钟后', at(23, 10, 30)], ['in 30 minutes', at(23, 10, 30)], ['半小时后', at(23, 10, 30)], ['一个半小时后', at(23, 11, 30)], ['两小时后', at(23, 12)], ['2 hours later', at(23, 12)], ['3天后', at(26, 10)],
+  ['2026-12-25 17:00', at(25, 17)], ['2026-12-25T17:00:00', at(25, 17)], ['2026-12-25', at(25)], ['2026-12-25T09:00:00Z', Date.UTC(2026, 11, 25, 9)],
+  ['2026-13-45 25:61', null], ['2026-02-30 9:00', null], ['25:00', null], ['下午13点90分', null], ['改天', null], ['下周找个时间', null], ['3', null], ['', null], ['明天再说', null], ['foo 3', null],
+]) assert.equal(P.parseWhen(s, null, NOW), want, s)
+assert.equal(P.parseWhen(null, ''), null, 'an empty "in" is not now')
+assert.equal(P.parseWhen(null, 0, NOW), null)
+assert.equal(P.parseWhen(null, 20, NOW), at(23, 10, 20))
+assert.equal(P.parseWhen(null, '20', NOW), at(23, 10, 20))
+assert.equal(P.parseWhen('明天 9:00', '', NOW), at(24))
+assert.equal(P.parseWhen(at(25), null, NOW), at(25))
+// Broken action blocks are reported, not dropped in silence.
+const broken = P.extractActions('好。\n```pet\n[\n{"action":"emote","anim":"happy"},\n{"action":"remind","text":"开会",at:"9:00"}\n]\n```')
+assert.deepEqual([broken.text, broken.actions.length, broken.bad.length], ['好。', 1, 1])
+assert.equal(P.extractActions('好。\n```pet\n{"action":\n"remind",\n"at" 9}\n```').bad.length, 1, 'one broken object over several lines is one problem')
+assert.deepEqual(a.bad, [])
 console.log(ok ? 'PASS' : 'FAIL')
 process.exit(ok ? 0 : 1)
