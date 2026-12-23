@@ -92,7 +92,7 @@ const INVOKE = [
   'artifact:board',
   'artifact:remove',
 ]
-const ON = ['pet:cmd', 'state', 'panel:tab', 'note:state', 'board:state']
+const ON = ['pet:cmd', 'state', 'chat:live', 'panel:tab', 'note:state', 'board:state']
 
 let lang = 'zh'
 try {

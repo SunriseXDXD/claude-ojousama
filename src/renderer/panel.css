@@ -169,6 +169,96 @@ button.replay.busy {
   opacity: 1;
   background: #ffd0c4;
 }
+/* What she wrote (markdown.js): headings, lists, tables, code, math. */
+.msg.assistant {
+  white-space: normal;
+}
+.md > :first-child {
+  margin-top: 0;
+}
+.md > :last-child {
+  margin-bottom: 0;
+}
+.md p {
+  margin: 0 0 7px;
+  white-space: pre-wrap;
+}
+.md h1,
+.md h2,
+.md h3 {
+  margin: 10px 0 5px;
+  font-size: 14px;
+}
+.md h3 {
+  font-size: 13px;
+}
+.md ul,
+.md ol {
+  margin: 0 0 7px;
+  padding-left: 20px;
+}
+.md li > ul,
+.md li > ol {
+  margin-bottom: 0;
+}
+.md li {
+  margin: 2px 0;
+}
+.md blockquote {
+  margin: 0 0 7px;
+  padding-left: 9px;
+  border-left: 3px solid #e0b98f;
+  color: #6b4f3d;
+}
+.md hr {
+  margin: 9px 0;
+  border: none;
+  border-top: 1px dashed #c9a888;
+}
+.md pre {
+  position: relative;
+  margin: 0 0 8px;
+}
+.msg .md pre code {
+  padding: 0;
+  background: none;
+  font: inherit;
+}
+.md pre .lang {
+  position: absolute;
+  top: 2px;
+  right: 6px;
+  color: #c9b8a8;
+  font-size: 10px;
+}
+.md table {
+  display: block;
+  max-width: 100%;
+  overflow-x: auto;
+  margin: 0 0 8px;
+  border-collapse: collapse;
+}
+.md th,
+.md td {
+  padding: 2px 7px;
+  border: 1px solid #c9a888;
+  text-align: left;
+}
+.md th {
+  background: #ffe9d2;
+}
+.md .math {
+  margin: 3px 0 9px;
+  overflow-x: auto;
+  overflow-y: hidden;
+  text-align: center;
+}
+.md .math .katex-display {
+  margin: 0;
+}
+#live {
+  border-style: dashed;
+}
 /* She was stopped, not broken: a small grey line instead of a red box. */
 .msg.note {
   align-self: center;

@@ -1,6 +1,6 @@
 'use strict'
 // A small Markdown subset (headings, lists, quotes, tables, code fences, `code`, **bold**, links shown as text)
-// plus TeX math ($…$, $$…$$, \(…\), \[…\]). Math is drawn with KaTeX where it is loaded (the blackboard);
+// plus TeX math ($…$, $$…$$, \(…\), \[…\]). Math is drawn with KaTeX where it is loaded (the blackboard, the panel);
 // elsewhere it stays as its source text. Used by the blackboard window and, in the main process, to turn
 // Markdown artifacts into pages.
 ;(function (root, factory) {
@@ -23,6 +23,38 @@ const esc = (s) => String(s).replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&
     return `<table><tr>${head.map((c) => `<th>${inline(c)}</th>`).join('')}</tr>${body.map((r) => `<tr>${r.map((c) => `<td>${inline(c)}</td>`).join('')}</tr>`).join('')}</table>`
   }
   
+  /** A list line → { indent, ordered, n, text }, else null. */
+  function listItem(line) {
+    const m = String(line).match(/^(\s*)([-*+]|(\d+)[.)])\s+(.*)$/)
+    return m && { indent: m[1].replace(/\t/g, '    ').length, ordered: m[3] != null, n: Number(m[3]), text: m[4] }
+  }
+  /** The list starting at lines[i], with the lists indented under its items → [html, index of the line after it]. */
+  function listHtml(lines, i) {
+    const first = listItem(lines[i])
+    const items = []
+    while (i < lines.length) {
+      let next = i
+      while (next < lines.length && !lines[next].trim()) next++
+      const line = lines[next]
+      if (line == null) break
+      const it = listItem(line)
+      if (it && it.indent >= first.indent + 2 && items.length) {
+        const [html, after] = listHtml(lines, next)
+        items[items.length - 1] += html
+        i = after
+      } else if (it && it.indent >= first.indent && it.ordered === first.ordered) {
+        items.push(inline(it.text))
+        i = next + 1
+      } else if (!it && next === i && line.search(/\S/) >= first.indent + 2) {
+        items[items.length - 1] += `<br />${inline(line.trim())}` // the item goes on
+        i++
+      } else break
+    }
+    const tag = first.ordered ? 'ol' : 'ul'
+    const start = first.ordered && first.n !== 1 ? ` start="${first.n}"` : '' // a code block in between split the list
+    return [`<${tag}${start}>${items.map((x) => `<li>${x}</li>`).join('')}</${tag}>`, i]
+  }
+
   /** Text outside code fences: headings, lists, quotes, tables, paragraphs. */
   function blocks(text) {
     const out = []
@@ -44,11 +76,10 @@ const esc = (s) => String(s).replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&
         const rows = []
         while (i < lines.length && /^\s*\|.*\|\s*$/.test(lines[i])) rows.push(lines[i++])
         out.push(tableHtml(rows))
-      } else if (/^\s*([-*+]|\d+[.)])\s+/.test(line)) {
-        const ordered = /^\s*\d+[.)]\s+/.test(line)
-        const items = []
-        while (i < lines.length && /^\s*([-*+]|\d+[.)])\s+/.test(lines[i])) items.push(lines[i++].replace(/^\s*([-*+]|\d+[.)])\s+/, ''))
-        out.push(`<${ordered ? 'ol' : 'ul'}>${items.map((x) => `<li>${inline(x)}</li>`).join('')}</${ordered ? 'ol' : 'ul'}>`)
+      } else if (listItem(line)) {
+        const [html, after] = listHtml(lines, i)
+        out.push(html)
+        i = after
       } else if (/^\s*>\s?/.test(line)) {
         const quote = []
         while (i < lines.length && /^\s*>\s?/.test(lines[i])) quote.push(lines[i++].replace(/^\s*>\s?/, ''))

@@ -1,5 +1,5 @@
 'use strict'
-/* global pet, ChatView */
+/* global pet, ChatView, Markdown */
 const $ = (s) => document.querySelector(s)
 const $$ = (s) => [...document.querySelectorAll(s)]
 let snap = null
@@ -77,6 +77,28 @@ pet.on('panel:tab', showTab)
 
 // ------------------------------------------------------------ render
 
+/** What she wrote, laid out like on the blackboard. What the user typed stays as typed. */
+const mdHtml = (text) => `<div class="md">${Markdown.markdown(text)}</div>`
+
+/** The reply she is writing right now, below the messages (above the ones waiting for their turn). */
+let liveText = null
+function drawLive() {
+  const box = $('#messages')
+  const old = $('#live')
+  if (liveText == null) return old && old.remove()
+  const atBottom = box.scrollHeight - box.scrollTop - box.clientHeight < 40
+  const div = old || el('div', { class: 'msg assistant', id: 'live' })
+  div.innerHTML = mdHtml(liveText)
+  div.append(el('time', {}, T('正在写…', 'Writing…')))
+  if (!old) box.insertBefore(div, box.querySelector('.queued'))
+  if (atBottom) box.scrollTop = box.scrollHeight
+}
+pet.on('chat:live', ({ text }) => {
+  liveText = text
+  if (text == null) setTimeout(drawLive, 80) // the finished message is on its way; don't blink in between
+  else drawLive()
+})
+
 function renderChat() {
   const msgs = snap.chat.messages
   const box = $('#messages')
@@ -89,7 +111,7 @@ function renderChat() {
   box.innerHTML = ''
   if (!msgs.length) box.append(el('div', { class: 'empty' }, T('还没有聊天记录～在下面说点什么吧', 'No messages yet — say something below')))
   for (const m of msgs) {
-    const div = el('div', { class: 'msg ' + m.role + (m.queued ? ' queued' : ''), html: formatText(m.text) })
+    const div = el('div', { class: 'msg ' + m.role + (m.queued ? ' queued' : ''), html: m.role === 'assistant' ? mdHtml(m.text) : formatText(m.text) })
     // Artifacts made in this reply: a chip each, opening it on the Artifacts page.
     for (const id of m.artifacts || []) {
       const a = (snap.artifacts || []).find((x) => x.id === id)
@@ -104,6 +126,7 @@ function renderChat() {
     div.append(time)
     box.append(div)
   }
+  drawLive()
   box.scrollTop = atBottom ? box.scrollHeight : top
   shownChat = { key, backend: snap.backend, lastTs: msgs.length ? msgs[msgs.length - 1].ts : 0 }
 }

@@ -549,6 +549,7 @@ function sendLive(first) {
   state.liveTimer = null
   const text = toBoard(state.liveNext.text, state.liveNext.onBoard || {})
   state.bubbleUntil = Infinity
+  panelLive(liveText(state.liveNext.text))
   sendPet(first === true ? { type: 'say', id: state.liveId, text, buttons: [], ttl: 0, live: true } : { type: 'say-update', id: state.liveId, text })
 }
 /** Drop an update that hasn't been sent yet; the bubble stays for whatever is said next. */
@@ -562,7 +563,12 @@ function endLive() {
   const id = state.liveId
   state.liveId = null
   state.liveNext = null
+  if (id) panelLive(null)
   return id
+}
+/** The reply being written, for the panel's chat page (null = done). */
+function panelLive(text) {
+  if (panelWin && !panelWin.isDestroyed()) panelWin.webContents.send('chat:live', { text })
 }
 function dropPending() {
   for (const [, resolve] of state.pendingSay) resolve(REPLACED)
