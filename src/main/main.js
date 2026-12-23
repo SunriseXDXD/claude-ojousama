@@ -3136,7 +3136,10 @@ async function applySourceUpdate() {
   const steps = {
     pull: T('从 GitHub 拉取新提交…', 'Pulling the new commits from GitHub…'),
     deps: T('依赖变了，npm install 中…', 'Dependencies changed: running npm install…'),
-    build: T(`重新构建并安装（npm run install-app），要几分钟。${P.me()}先忙着。`, "Rebuilding and installing (npm run install-app). It takes a few minutes."),
+    build:
+      process.platform === 'win32'
+        ? T(`开始装新版本，${P.me()}先离开一下，装好就回来。`, "Installing the new version. I'll step out and be back when it's done.")
+        : T(`重新构建并安装（npm run install-app），要几分钟。${P.me()}先忙着。`, "Rebuilding and installing (npm run install-app). It takes a few minutes."),
   }
   state.activity = 'typing'
   refreshBase()
@@ -3148,6 +3151,12 @@ async function applySourceUpdate() {
     })
     store.patch('update', { laterUntil: 0, notifiedVersion: '', skipVersion: '' })
     logActivity('update', T(`从源码更新：${r.from} → ${r.to}`, `Updated from source: ${r.from} → ${r.to}`))
+    if (r.handoff) {
+      // Windows: install.ps1 is running by itself now; it replaces the files and opens the new version.
+      store.flush()
+      app.quit()
+      return true
+    }
     once('cheer', 2)
     say(T(`更新好了（${r.from} → ${r.to}），马上重启。`, `Updated (${r.from} → ${r.to}). Restarting now.`), { ttl: 5000 })
     setTimeout(() => {

@@ -126,6 +126,8 @@ try {
     const ps = fs.readFileSync(path.join(__dirname, '../install.ps1'), 'utf8')
     assert.equal(ps.charCodeAt(0), 0xfeff, 'Windows PowerShell needs the byte order mark for the Chinese text')
     assert.match(ps, /win-loader\.js/)
+    assert.match(ps, /writeBuildInfo\(\)/)
+    assert.match(ps, /Copy-Item[^\n]*build-info\.json|Copy-Item[^\n]*\$info/, 'the installed app knows which commit it came from')
     assert.ok(ps.indexOf('win-loader.js') > ps.indexOf('robocopy $srcRt $rt /MIR'), 'written after the runtime copy, which mirrors (deletes) it')
   }
   console.log('PASS portable packaging targets, user-local install/update, recovery, desktop quoting and local macOS signing')

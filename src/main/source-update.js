@@ -58,13 +58,33 @@ function runCommand(exe, args, { cwd, env, log, timeout = 20 * 60e3, spawnImpl =
   })
 }
 
+/** Start a program that outlives this one; resolves once it runs. Its output goes to the log file. */
+function spawnDetached(exe, args, { cwd, env, logFile } = {}) {
+  return new Promise((resolve, reject) => {
+    let out = 'ignore'
+    try {
+      if (logFile) out = fs.openSync(logFile, 'a')
+    } catch {}
+    const close = () => typeof out === 'number' && fs.closeSync(out)
+    const child = spawn(exe, args, { cwd, env, detached: true, stdio: ['ignore', out, out], windowsHide: true })
+    child.once('error', (e) => (close(), reject(e)))
+    child.once('spawn', () => {
+      close()
+      child.unref()
+      resolve()
+    })
+  })
+}
+
 class SourceUpdater {
   /**
-   * @param {{ info: object, run?: Function, now?: () => number, logFile?: string, exists?: Function }} opts
+   * @param {{ info: object, run?: Function, now?: () => number, logFile?: string, exists?: Function, platform?: string, spawnDetached?: Function }} opts
    * info: { source, commit, branch, upstream, node, npm } from build-info.json.
    */
-  constructor({ info, run, now, logFile, exists } = {}) {
+  constructor({ info, run, now, logFile, exists, platform = process.platform, spawnDetached: start = spawnDetached } = {}) {
     this.info = info
+    this.platform = platform
+    this.spawnDetached = start
     this.source = info.source
     this.built = info.commit
     this.current = String(info.commit || '').slice(0, 7)
@@ -162,13 +182,20 @@ class SourceUpdater {
   }
 
   npm() {
-    const cli = this.info.npm && /\.c?js$/.test(this.info.npm) && this.exists(this.info.npm) ? this.info.npm : ''
-    return cli ? [this.node(), [cli]] : [process.platform === 'win32' ? 'npm.cmd' : 'npm', []]
+    let cli = this.info.npm && /\.c?js$/.test(this.info.npm) && this.exists(this.info.npm) ? this.info.npm : ''
+    // Node won't start npm.cmd without a shell (EINVAL); npm's own script lies beside node.exe.
+    if (!cli && this.platform === 'win32') {
+      const dirs = [this.info.node && path.dirname(this.info.node), ...this.env.PATH.split(path.delimiter)].filter(Boolean)
+      cli = dirs.map((d) => path.join(d, 'node_modules', 'npm', 'bin', 'npm-cli.js')).find((f) => this.exists(f)) || ''
+    }
+    return cli ? [this.node(), [cli]] : [this.platform === 'win32' ? 'npm.cmd' : 'npm', []]
   }
 
   /**
    * Pull the new commits and rebuild: git pull --ff-only, npm install (when package.json or the lockfile
-   * changed), npm run install-app without launching (the caller restarts into the new app).
+   * changed), npm run install-app without launching (the caller restarts into the new app). On Windows the
+   * installer first stops the running app, so it is started on its own: { handoff: true } means the caller
+   * quits right away and the installer opens the new version.
    * step(name) reports progress: 'pull' | 'deps' | 'build'.
    */
   async apply(step = () => {}) {
@@ -190,12 +217,17 @@ class SourceUpdater {
         await this.run(npmExe, [...npmArgs, 'install'])
       }
       step('build')
+      const result = { from: before.slice(0, 7), to: after.slice(0, 7), depsChanged }
+      if (this.platform === 'win32') {
+        await this.spawnDetached('powershell.exe', ['-NoProfile', '-ExecutionPolicy', 'Bypass', '-File', path.join(this.source, 'install.ps1'), '-Launch'], { cwd: this.source, env: this.env, logFile: this.logFile })
+        return { ...result, handoff: true }
+      }
       await this.run(npmExe, [...npmArgs, 'run', 'install-app', '--', '--no-launch'])
-      return { from: before.slice(0, 7), to: after.slice(0, 7), depsChanged }
+      return result
     } finally {
       this.updating = false
     }
   }
 }
 
-module.exports = { SourceUpdater, runCommand, searchPath, INFO_FILE }
+module.exports = { SourceUpdater, runCommand, spawnDetached, searchPath, INFO_FILE }

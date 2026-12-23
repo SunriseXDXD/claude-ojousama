@@ -66,6 +66,16 @@ if ($LASTEXITCODE -ge 8) { throw "robocopy src failed ($LASTEXITCODE)" }
 robocopy (Join-Path $src 'assets') (Join-Path $appDir 'assets') /MIR /XD raw reference /NFL /NDL /NJH /NJS /NP | Out-Null
 if ($LASTEXITCODE -ge 8) { throw "robocopy assets failed ($LASTEXITCODE)" }
 Copy-Item -Force (Join-Path $src 'package.json') (Join-Path $appDir 'package.json')
+# Which commit this is: with it the app checks the checkout's GitHub branch and updates itself from there.
+$info = Join-Path $appDir 'build-info.json'
+Remove-Item -LiteralPath $info -Force -ErrorAction SilentlyContinue
+if (Get-Command node -ErrorAction SilentlyContinue) {
+  Push-Location $src
+  try { node -e "require('./tools/build-app.js').writeBuildInfo()" } finally { Pop-Location }
+  if ($LASTEXITCODE -eq 0) { Copy-Item -Force (Join-Path $src 'build-info.json') $info }
+} else {
+  Write-Host '没有找到 node：跳过记录源码提交，她不会检查源码更新'
+}
 # Lets the exe find the app when it is started without a path (Start menu, login item, double-click).
 $loader = Join-Path $rt 'resources\app'
 New-Item -ItemType Directory -Force $loader | Out-Null
