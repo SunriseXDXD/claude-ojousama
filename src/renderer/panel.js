@@ -1,9 +1,9 @@
 'use strict'
-/* global pet */
+/* global pet, ChatView */
 const $ = (s) => document.querySelector(s)
 const $$ = (s) => [...document.querySelectorAll(s)]
 let snap = null
-let renderedChatCount = -1
+let shownChat = null // what the chat page shows: { key, backend, lastTs }
 
 // ------------------------------------------------------------ helpers
 
@@ -80,8 +80,12 @@ pet.on('panel:tab', showTab)
 function renderChat() {
   const msgs = snap.chat.messages
   const box = $('#messages')
-  if (msgs.length === renderedChatCount) return
-  const atBottom = box.scrollHeight - box.scrollTop - box.clientHeight < 40
+  const key = ChatView.chatKey(snap.chat, snap.backend)
+  if (shownChat && shownChat.key === key) return
+  // Another conversation (first render, another AI core, a new chat) starts at its end; otherwise follow only at the bottom.
+  const other = !shownChat || shownChat.backend !== snap.backend || !msgs.some((m) => m.ts === shownChat.lastTs)
+  const atBottom = other || box.scrollHeight - box.scrollTop - box.clientHeight < 40
+  const top = box.scrollTop
   box.innerHTML = ''
   if (!msgs.length) box.append(el('div', { class: 'empty' }, T('还没有聊天记录～在下面说点什么吧', 'No messages yet — say something below')))
   for (const m of msgs) {
@@ -96,8 +100,8 @@ function renderChat() {
     div.append(time)
     box.append(div)
   }
-  if (atBottom || renderedChatCount < 0) box.scrollTop = box.scrollHeight
-  renderedChatCount = msgs.length
+  box.scrollTop = atBottom ? box.scrollHeight : top
+  shownChat = { key, backend: snap.backend, lastTs: msgs.length ? msgs[msgs.length - 1].ts : 0 }
 }
 
 // ------------------------------------------------------------ artifacts
@@ -458,7 +462,7 @@ $('#chat-input').addEventListener('keydown', (e) => {
 })
 $('#chat-cancel').addEventListener('click', () => pet.invoke('chat:cancel'))
 $('#chat-new').addEventListener('click', () => {
-  renderedChatCount = -1
+  shownChat = null
   pet.invoke('chat:new')
 })
 
