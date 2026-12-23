@@ -50,7 +50,20 @@ assert.deepEqual(kindOf('doc'), { kind: 'markdown', lang: '' })
 
 // Pages: full HTML as is, fragments wrapped, code and Markdown escaped/rendered.
 assert.ok(pageFor(artifacts[0]).includes('<script>let n = 25</script>'), 'a full page keeps its own markup')
-assert.match(pageFor(artifacts[0]), /<head><script>addEventListener\('click'/, 'web links are routed to the browser')
+assert.match(pageFor(artifacts[0]), /<script>addEventListener\('click'/, 'web links are routed to the browser')
+// No page can reach the network. The policy only counts as the first thing in the head, before any script.
+const CSP = /^<!doctype html><meta charset="utf-8"><meta http-equiv="Content-Security-Policy" content="default-src 'unsafe-inline' 'unsafe-eval' data: blob:; connect-src 'none'; form-action 'none'">/
+for (const a of artifacts) assert.match(pageFor(a), CSP, a.kind)
+for (const content of [
+  '<p>片段</p>',
+  '<html><body><header>没有 head</header></body></html>',
+  '<!-- <head> --><script>fetch("https://a.example")</script><!doctype html><html><head></head></html>',
+  '\n<!DOCTYPE html>\n<html lang="zh"><head><title>t</title></head><body></body></html>',
+]) {
+  const html = pageFor({ kind: 'html', title: 't', content })
+  assert.match(html, CSP, content)
+  assert.equal(html.match(/Content-Security-Policy/g).length, 1)
+}
 for (const a of artifacts) assert.match(pageFor(a), /window\.ojousama=\{say:/, `every page can talk to her (${a.kind})`)
 assert.match(pageFor(artifacts[0]), /ask:function\(t\)\{if\(navigator\.userActivation&&!navigator\.userActivation\.isActive\)return false/, 'ask only from a click')
 assert.match(pageFor({ kind: 'html', title: 'frag', content: '<p>hi</p>' }), /^<!doctype html>.*<meta charset="utf-8">.*<p>hi<\/p>/s)

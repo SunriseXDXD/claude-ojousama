@@ -63,6 +63,8 @@ npm run install-app      # 构建并安装到当前用户目录，然后启动
 
 ### 3. 第一次启动
 
+第一次启动会先弹出一个「初见面」窗口，三步：选谁来陪你（也就是用哪个 AI，可以当场试说一句话，确认连得上）、她看不看屏幕（自动看 / 每次先问 / 不看）和多主动、怎么称呼你。填完之前她不会看屏幕，也不会自己开口。之后想重来，在托盘菜单点「认识一下」。下面这些随时能在设置里改：
+
 1. **选 AI 内核**：双击她打开控制面板 →「设置 → AI 内核」，选你在第 1 步准备的那个。路径、模型和推理强度留空即可（会在 PATH、`~/.local/bin`、Homebrew、npm 全局目录和各桌面应用自带的命令行里自动查找）。
 2. **允许看屏幕**（macOS）：她会自动打开「系统设置 → 隐私与安全性 → 屏幕与系统音频录制」，允许 Claude Ojousama 后回到设置页点「重新检测」。Linux 的依赖见下文「各平台的屏幕能力」。
 3. **想让她改文件**：先选择工作目录，再把权限切换为「工作区可写」。新安装默认只读。
@@ -70,7 +72,7 @@ npm run install-app      # 构建并安装到当前用户目录，然后启动
 ### 更新与开发
 
 - 安装包：她会在气泡里提醒新版本，点「去下载」即可。
-- 源码安装（`npm run install-app`）：她会检查这个仓库在 GitHub 上跟踪的分支（`git fetch`，比如 `origin/main`）有没有比当前构建更新的提交。有的话在气泡里告诉你，点「更新并重启」她就自己 `git pull --ff-only`、依赖有变化时 `npm install`、再 `npm run install-app` 重新构建安装，然后重启成新版本。过程记录在用户数据目录的 `update.log` 里。本地有没推送的提交、和 GitHub 分叉时不会强行合并，会告诉你失败原因。手动更新也可以：`git pull && npm install && npm run install-app`。从很早的版本升级时，旧的后端设置会被清理、改用 Claude Code：对话记录、待办、记忆都保留，权限和工作目录不变。
+- 源码安装（`npm run install-app`）：她会检查这个仓库在 GitHub 上跟踪的分支（`git fetch`，比如 `origin/main`）有没有比当前构建更新的提交。有的话在气泡里告诉你，点「更新并重启」她就自己 `git pull --ff-only`、依赖有变化时 `npm install`、再 `npm run install-app` 重新构建安装，然后重启成新版本（Windows 上她会先退出，由 `install.ps1` 装好后再把她打开）。过程记录在用户数据目录的 `update.log` 里。本地有没推送的提交、和 GitHub 分叉时不会强行合并，会告诉你失败原因。手动更新也可以：`git pull && npm install && npm run install-app`。从很早的版本升级时，旧的后端设置会被清理、改用 Claude Code：对话记录、待办、记忆都保留，权限和工作目录不变。
 - 开发时 `npm start` 直接从源码运行，不用安装（Windows 也可以双击 `start-pet.cmd`）。源码运行时，macOS 可能要求给启动它的终端或 IDE 授权屏幕录制。
 
 ---
@@ -121,8 +123,8 @@ npm run install-app      # 构建并安装到当前用户目录，然后启动
 <summary><b>聊天、任务与目标</b></summary>
 
 - 点她一下就能聊天，回复显示在气泡里。她的动作跟着 Agent 的状态变：思考、敲代码、查资料。
-- **小黑板**：回复超过约 160 字、行数很多或带代码时，全文（支持标题、列表、表格、代码块）写在黑板上，气泡只显示第一句；她在这轮对话或任务里改过、新建的文件，会在黑板上按文件显示带行号的红绿 diff，边改边出现。黑板默认 2 分钟没人看（鼠标没放上去）就自动收起，可以钉住、翻看最近 12 块、复制内容；右键菜单「看黑板」或输入 `/board` 能再拉出来。可以在设置里关掉。
-- **作品（Artifacts）**：要不要做成作品由她自己判断，不用特意说。比如说「陪我下盘棋」，她会直接做一个能点着玩的棋盘，自己那一方的走法写在页面里，吃子、将军、分出胜负时还会在气泡里说上一句；计时器、计算器、闪卡这类小工具，图表、流程图这类画出来更清楚的东西，长文档、计划表、完整的代码文件这类值得留着的内容，也会做成作品；普通聊天和简短回答照常用文字。让她改已经做过的作品（「棋子大一点」），她会在原作品上出新版本，而不是再做一个。作品贴在黑板上直接运行，同时收进控制面板的「作品」页（最近 60 个），可以预览、放回黑板、复制源码、另存为文件、在浏览器里打开或删除；聊天记录里那条回复下面有对应的 🎨 按钮。作品在隔离的沙盒里运行：能跑自己的脚本，但读不到你的文件、碰不到桌宠本身，点里面的网页链接会在浏览器里打开。页面能做的只有两件事：让她在气泡里说一句话（`ojousama.say`），以及在你点了页面里的按钮时把一句话发到和她的对话里（`ojousama.ask`，比如「请她点评这一局」）。文件存在用户数据目录的 `artifacts/` 下。
+- **小黑板**：回复超过约 420 字、行数很多，或带代码、公式、表格时，全文（支持标题、列表、表格、代码块）写在黑板上，气泡只显示第一句；她在这轮对话或任务里改过、新建的文件，会在黑板上按文件显示带行号的红绿 diff，边改边出现。黑板默认 2 分钟没人看（鼠标没放上去）就自动收起，可以钉住、翻看最近 12 块、复制内容；右键菜单「看黑板」或输入 `/board` 能再拉出来。可以在设置里关掉。
+- **作品（Artifacts）**：要不要做成作品由她自己判断，不用特意说。比如说「陪我下盘棋」，她会直接做一个能点着玩的棋盘，自己那一方的走法写在页面里，吃子、将军、分出胜负时还会在气泡里说上一句；计时器、计算器、闪卡这类小工具，图表、流程图这类画出来更清楚的东西，长文档、计划表、完整的代码文件这类值得留着的内容，也会做成作品；普通聊天和简短回答照常用文字。让她改已经做过的作品（「棋子大一点」），她会在原作品上出新版本，而不是再做一个。作品贴在黑板上直接运行，同时收进控制面板的「作品」页（最近 60 个），可以预览、放回黑板、复制源码、另存为文件、在浏览器里打开或删除；聊天记录里那条回复下面有对应的 🎨 按钮。作品在隔离的沙盒里运行：能跑自己的脚本，但不能联网、读不到你的文件、碰不到桌宠本身，点里面的网页链接会在浏览器里打开。页面能做的只有两件事：让她在气泡里说一句话（`ojousama.say`），以及在你点了页面里的按钮时把一句话发到和她的对话里（`ojousama.ask`，比如「请她点评这一局」）。文件存在用户数据目录的 `artifacts/` 下。
 - 回复里可以带动作：记待办、设提醒、开番茄钟、搬文件（她会亲自拖着文件走过去）、记住你的偏好、带选项提问。
 - `/task` 开后台任务，做完弹通知；一个任务就是一个独立的 Claude Code 会话。
 - 目标跟进：每小时 / 每 3 小时 / 每天定时推进，进展记在面板的「目标」页。
@@ -185,7 +187,7 @@ npm run install-app      # 构建并安装到当前用户目录，然后启动
 <details>
 <summary><b>陪伴与恶作剧</b></summary>
 
-- **坐窗口**：她会找你屏幕上没被挡住的窗口顶边坐上去，坐一会儿沿着边散步，有时跳到另一个窗口；你挪动或最大化那个窗口，她会掉下来（下面有窗口的话就落在那里）。把她拖到窗口上方松手，她会落在窗口边上坐好。
+- **坐窗口**：她会找你屏幕上没被挡住的窗口顶边坐上去，坐一会儿沿着边散步，有时跳到另一个窗口；你挪动那个窗口，她会坐在上面跟着走；窗口最大化、最小化、关掉，或者挪到坐不下的地方，她才掉下来（下面有窗口的话就落在那里）。把她拖到窗口上方松手，她会落在窗口边上坐好。
 - **心情和好感度**：常和她互动她会开心，夸她会害羞，老不理她会鼓腮、掉眼泪，戳太多会生气。
 - **表情会持续**：聊天时她的表情会一直保持到说完话；对她说「我爱你」她会一直害羞，说「讨厌你」她会一直鼓着腮，直到你点她、拖她或者回她一句话（离开太久她睡着了也会忘掉）。
 - **日常小动作**：看书、写字、玩手机、打扫、吃饼干、喝水、伸懒腰、躺沙发、听歌，下雨天撑伞，你离开久了就戴上睡帽蜷在垫子上睡觉。
@@ -343,12 +345,14 @@ Crisp chibi pixel art like the pose sheet, solid flat magenta (#FF00FF) backgrou
 
 控制面板有聊天、待办、目标、任务、动态、成长、设置几页。常用的设置：
 
-- **自主程度**：积极（默认）/ 适中 / 安静，决定她多久看一次屏幕、每小时最多开口几次。
+- **自主程度**：积极（默认）/ 适中 / 安静，决定她多久看一次屏幕、每小时最多开口几次。「安静」就是完全不主动看屏幕。
+- **主动模式**：关掉后，除了你设的提醒、待办和目标，她不会自己开口、看屏幕、捣蛋或在后台做事。你点她、叫她做的事照常。
+- **安静时段**：这段时间她不看屏幕、不主动说话、不捣蛋，到点的提醒照常。番茄钟专注期间也一样。
 - **主动行为权限**：看屏幕、搬文件、整理下载、跟进目标、贴便签、打开网页、后台自主任务，每一项都能设为「自动 / 先问我 / 禁止」。
 - **后台任务**：每天最多几次（0 = 不做）、要不要今日简报、要不要在你离开时巡检工作目录。
 - **所在城市**：填了才会查天气，留空不联网。
 - **检查更新**：默认开启。启动约 1 分钟后和之后每 12 小时查一次。用 `npm run install-app` 从源码装的，查的是源码仓库在 GitHub 上的新提交，「更新并重启」会拉取、重新构建并安装（见「[更新与开发](#更新与开发)」）；下载安装包装的，查的是 GitHub Releases，只负责提醒和打开下载链接，不会自动下载或安装。有更新时她会说一次，可以更新、跳过或「以后再说」（隔一天再提）。设置页也能看当前版本（源码安装还会显示提交号）、立即检查。
-- **从不看的窗口**：默认排除密码管理器、网银支付、无痕窗口和聊天软件，可以自己增删。
+- **从不看的窗口**：默认排除密码管理器、网银支付、无痕窗口、聊天和邮件软件，可以自己增删。每行一个，写进程名或标题里的词；`app:Slack` 这样写只比对进程名。
 - **看屏和后台任务用的模型**：可以给看屏和她自己发起的后台任务（整理记忆、简报、巡检、小技巧、小结）单独选一个更快的模型（比如 `haiku`）或更低的推理强度，让她反应更快、更省 token。
 - **Agent 权限**：只读 / 工作区可写 / 完全访问，各自能做什么见「工作原理」。
 - **语言**：跟随系统。系统首选语言是中文时用中文，其他语言一律用英文（界面、她说的话、给模型的提示词和她写的笔记都会切换；英文里她叫 Claudie，便签署名「— Claudie」，涨跌颜色默认绿涨红跌）。改了系统语言后重启桌宠生效；之前的对话保留旧的人设，开个新对话即可。开发时可以用环境变量 `CLAUDE_PET_LANG=zh` 或 `en` 强制指定。
@@ -409,6 +413,8 @@ src/main/
   main.js            应用主体：窗口、聊天、任务、目标、整理、看屏、心情、坐窗口、收件箱…
   brain.js           自主决策循环（看屏、报错救援、复制感知、专注守护、久坐、开会/全屏、小动作…）
   proactive.js       提醒、待办、问候、恶作剧调度，没理会的提醒会再来
+  etiquette.js       她能不能自己开始做某件事：主动模式、安静时段、专注、开会都在这里判断
+  when.js            读懂「明天下午三点」这类时间
   agenda.js          后台自主任务：整理记忆、今日简报、工作区巡检、每日小技巧
   transfer.js        换电脑：导出、导入并合并记忆和数据
   growth.js          记忆（检索、去重）、整理结果校验、经验值与解锁、帮忙偏好统计
@@ -426,7 +432,7 @@ src/main/
   persona.js         当前角色的人设、共用规则、上下文、动作协议（中文和英文两套）
   i18n.js            语言开关：跟随系统，中文或英文      renderer/i18n.js  页面上的英文对照
   notes.js tidy.js goals.js pranks.js motion.js store.js preload.js
-src/renderer/        桌宠、便签、小黑板、控制面板
+src/renderer/        桌宠、便签、小黑板、控制面板、初见面窗口
 assets/sprites/      47 个动作的精灵图与 manifest.json（大小姐）
 assets/characters/   龙娘 dragon、鲸鱼娘 whale 的精灵图、托盘图标和头像（画好后生成）
 sample/              龙娘和鲸鱼娘的立绘，生成精灵图时用作形象参考
@@ -475,7 +481,7 @@ node tools/cdp.js "__pet.lookNow()"   # 在运行中的应用里执行调试命�
 <details>
 <summary><b>English</b></summary>
 
-Install a platform build from GitHub Releases, or from source with Node.js 22.12+: `npm install`, then on macOS `npm run setup-signing` once (a local self-signed identity, so Screen Recording permission survives rebuilds; ad-hoc signatures change with every build), then `npm run install-app`. A source install checks the checkout's GitHub branch for new commits; "Update & restart" runs `git pull --ff-only`, `npm install` when dependencies changed and `npm run install-app`, then restarts (log: `update.log` in the user data folder). Pick an AI core and sign in to it first: Claude Code (run `claude` once; tested 2.1.318), Codex (`npm i -g @openai/codex`, `codex login` with ChatGPT or an API key) or DeepSeek Harness (the desktop app, or `npm i -g @deepseek-ai/dsh` with Node.js 24.9+ and `DEEPSEEK_API_KEY` in `~/.dsh/.env`). On first launch, double-click her for the control panel and choose the core under Settings → AI core; on macOS allow Screen Recording when System Settings opens. Building the macOS helper from source requires Xcode Command Line Tools; prebuilt apps bundle it. macOS packages use ad-hoc signing and are not notarized; Windows packages are unsigned.
+Install a platform build from GitHub Releases, or from source with Node.js 22.12+: `npm install`, then on macOS `npm run setup-signing` once (a local self-signed identity, so Screen Recording permission survives rebuilds; ad-hoc signatures change with every build), then `npm run install-app`. A source install checks the checkout's GitHub branch for new commits; "Update & restart" runs `git pull --ff-only`, `npm install` when dependencies changed and `npm run install-app`, then restarts (log: `update.log` in the user data folder). Pick an AI core and sign in to it first: Claude Code (run `claude` once; tested 2.1.318), Codex (`npm i -g @openai/codex`, `codex login` with ChatGPT or an API key) or DeepSeek Harness (the desktop app, or `npm i -g @deepseek-ai/dsh` with Node.js 24.9+ and `DEEPSEEK_API_KEY` in `~/.dsh/.env`). On first launch a short welcome window asks who should keep you company (with a test message to the AI you pick), whether she may look at your screen and how active she should be, and what to call you; until then she neither looks nor speaks up on her own. The core can be changed later under Settings → AI core; on macOS allow Screen Recording when System Settings opens. Building the macOS helper from source requires Xcode Command Line Tools; prebuilt apps bundle it. macOS packages use ad-hoc signing and are not notarized; Windows packages are unsigned.
 
 **Claude Ojousama** is a pixel-art desktop companion for Windows, macOS and Linux: an orange-haired programmer girl with a sunflower hair clip and a tiny CRT computer, living on your taskbar. She is a tsundere young lady who plays it cool: she grumbles that it is too much trouble, then does the job quickly and well. She runs on Claude Code (each turn is one headless `claude -p` run with stream-json input and output). Switch the AI core to Codex or DeepSeek Harness and the companion changes with it: the gentle ChatGPT Dragon, a white dragon big sister, or the DeepSeek Whale, a blue whale maid who lives on free rice and tokens. Each core keeps its own chat history and session; todos, memories and growth are shared. Native macOS helpers are bundled in distributables; Linux X11 uses Python 3/libX11 with optional Tesseract. Wayland uses user-selected screen sharing and does not expose global window observation. See the platform table above for limits and required permissions.
 
@@ -485,10 +491,10 @@ Install a platform build from GitHub Releases, or from source with Node.js 22.12
 - **Watches US stocks**: three times per US trading day (and on demand) she scans US-listed stocks for long-term risers that dropped sharply, charts them, and compares today's price with the past month, half year and year. Data from Yahoo Finance; facts only, no buy or sell calls.
 - **Remembers and grows**: weighted long-term memories retrieved by relevance; while you are away she consolidates them, rewrites her own growth notes and keeps a diary. She tracks how you respond to each kind of help and offers what you accept more often, the rest less. XP and levels unlock new tricks.
 - **Background work of her own**: a morning brief, a read-only pulse of recently changed projects in your work folder, a daily tip about what you worked on, each said once and never nagged.
-- **Sits on your windows**: she finds the visible top edges of your windows, sits there swinging her legs, strolls along the edge, hops between windows, and falls when you move her window.
+- **Sits on your windows**: she finds the visible top edges of your windows, sits there swinging her legs, strolls along the edge, hops between windows, rides along when you move her window, and falls when there is no room left to sit.
 - **Reminders that come back**, a sticky-note todo list she drags onto your desktop, long-running goals with scheduled check-ins, Downloads tidying with undo, a daily summary, weather, moods, pranks and 47 animations.
-- **A blackboard and artifacts**: long replies and the diffs of files she edits go on a blackboard she pulls out beside her. She decides for herself when something is better as an artifact than as text: say "play chess with me" and you get a board you can click to play against her, with her reacting in her bubble; tools, charts and documents worth keeping work the same way, and asking for changes revises the artifact in place. An artifact runs on the blackboard in an isolated sandbox and is kept on the panel's Artifacts page, where you can preview, copy, save, open in a browser or delete it.
-- **Privacy controls**: a block list (password managers, banking, private windows and chat apps by default), a per-behaviour auto/ask/off rule, a one-hour pause, and temporary screenshots deleted right after use. Screen content is sent to the model provider Claude Code is configured to use. Her own unattended runs (looks, reflection, briefs, workspace pulse) use `--restricted --safe-mode` with no tools, or read-only file tools confined to the work folder.
+- **A blackboard and artifacts**: long replies and the diffs of files she edits go on a blackboard she pulls out beside her. She decides for herself when something is better as an artifact than as text: say "play chess with me" and you get a board you can click to play against her, with her reacting in her bubble; tools, charts and documents worth keeping work the same way, and asking for changes revises the artifact in place. An artifact runs on the blackboard in an isolated sandbox without network access and is kept on the panel's Artifacts page, where you can preview, copy, save, open in a browser or delete it.
+- **Privacy controls**: a block list (password managers, banking, private windows, chat and mail apps by default), a per-behaviour auto/ask/off rule, a one-hour pause, and temporary screenshots deleted right after use. Screen content is sent to the model provider Claude Code is configured to use. Her own unattended runs (looks, reflection, briefs, workspace pulse) use `--restricted --safe-mode` with no tools, or read-only file tools confined to the work folder.
 
 Fan project, not affiliated with Anthropic. "Claude" is a trademark of Anthropic.
 
