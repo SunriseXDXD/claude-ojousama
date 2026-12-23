@@ -651,10 +651,6 @@ function isBusy() {
   // Sitting on a window is not "busy": she can still talk and look from up there.
   return !!(state.dragging || state.inputOpen || state.scripted || state.transit > 0 || state.chatRun || state.pumping || state.hidden || state.glancing || motion.busy || Date.now() < state.bubbleUntil)
 }
-/**
- * Important things (alerts, reports) may interrupt idle chatter, but never a drag, typing,
- * a scripted scene, a running chat or a question that is still waiting for an answer.
- */
 /** May she start this on her own right now? (etiquette.js has the rules) */
 function may(kind) {
   return mayInitiate(kind, {
@@ -666,6 +662,10 @@ function may(kind) {
     looksPerHour: brain ? brain.level().looksPerHour : 0,
   })
 }
+/**
+ * Important things (alerts, reports) may interrupt idle chatter, but never a drag, typing,
+ * a scripted scene, a running chat or a question that is still waiting for an answer.
+ */
 function canInterrupt() {
   return !!(petWin && petWin.isVisible() && !state.hidden && !state.dragging && !state.inputOpen && !state.scripted && !(state.transit > 0) && !motion.busy && !state.chatRun && !state.pumping && !state.askOpen)
 }
@@ -3396,8 +3396,10 @@ async function onDrop({ files = [], text = '' }) {
   } else if (text.trim()) textQuick(text.trim(), T('收到文字', 'Text received'))
 }
 
-/** Open the pet's input box. With onSubmit, the next line typed there goes to it instead of chat. */
-/** Without arguments it brings back what was left half-written, for whatever it was meant to answer. */
+/**
+ * Open the pet's input box. With onSubmit, the next line typed there goes to it instead of chat.
+ * Without arguments it brings back what was left half-written, for whatever it was meant to answer.
+ */
 function openInput(prefill = '', onSubmit = null) {
   if (!prefill && !onSubmit && state.inputDraft) {
     prefill = state.inputDraft.text

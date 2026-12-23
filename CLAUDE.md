@@ -7,6 +7,7 @@ This file summarises a long claude.ai session (Nov–Dec 2026) that built most o
 ## Run, test, ship
 
 - `npm start` — run from source (dev). `npm run install-app` — build + install to `~/Applications` (macOS) and launch.
+- `node docs/review/repro/smoke.js` — starts the real app with isolated data and a mock CLI and checks nine behaviours.
 - `npm test` — node test files chained in package.json (add new test files there). `npm run check` — syntax check of
   `src/main`, `src/main/characters`, `src/renderer`.
 - `tests/main.test.js` needs Electron's binary for the current OS, and `tests/updater.test.js` a release asset for its
@@ -17,6 +18,7 @@ This file summarises a long claude.ai session (Nov–Dec 2026) that built most o
 - Updates: a source install checks the checkout's upstream branch (`git fetch`, e.g. origin/main) against the commit
   it was built from (`build-info.json`, written by `tools/build-app.js`, git-ignored, packaged). "更新并重启" runs
   `git pull --ff-only` → `npm install` (only if package.json/lock changed) → `npm run install-app -- --no-launch` → relaunch.
+  On Windows the installer stops the running app, so `install.ps1 -Launch` is started detached and she quits (`handoff`).
   Code: `src/main/source-update.js`; release downloads still use `src/main/updater.js` (GitHub Releases).
 - Nothing is committed by the assistant; the user commits and pushes themselves.
 
@@ -35,6 +37,20 @@ This file summarises a long claude.ai session (Nov–Dec 2026) that built most o
   backticks (``\`\`\`\``) when editing. Use `P.me()`, `P.name()`, `P.voice()`, `P.sign()` in strings, never hard-coded 本小姐.
 - `store.js` — settings + data (`chat` = current core's conversation, `chats` = other cores' conversations by backend
   id, `artifacts`). Unknown backend resets to claude.
+  Writes are atomic and never throw (`flush()` returns false and retries; `close()` on quit). `pet-data.bak.json` is an
+  earlier good version; a damaged file is kept as `pet-data.corrupt-*.json` and `store.recovered` says what happened.
+- `etiquette.js` — the one place that decides what she may start on her own (`may('look'|'talk'|'prank'|'job'|'focus-guard')`
+  in main.js / the controller): first run, 主动模式, quiet hours, focus, meetings. Ask it in every new self-started
+  feature. Things the user set up (reminders, due to-dos, goals, stock watch) or clicked don't ask.
+- `when.js` — `parseWhen`: the times people and models write (zh/en). `runActions` returns what failed and
+  `failureText` makes her say so; never swallow a failed action.
+- First run: `renderer/welcome.*` + `firstMeeting` / `finishOnboarding` / `testAgent`; until `settings.onboarded` no model call
+  and no screenshot. Data from before it existed counts as onboarded.
+- Bubbles: `sayLive` streams into one bubble, `say` takes it over; also mirrored to the panel (`chat:live`). The mouse on a
+  bubble stops its countdown (`holdBubble`, main process owns the clock). The input box folds away on blur and keeps the
+  draft (`state.inputDraft`); Esc throws it away.
+- Chat: messages sent while she is busy are stored at once with `queued`; 停止 stops only the current answer; role `note` =
+  app remarks, never sent to the model. 新对话 moves the old one to `chatArchive` (30, per core, not transferred).
 - `transfer.js` — moving to another computer (panel → 成长 → 导出/导入记忆). `mergeData(local, incoming)` is pure and
   idempotent (max, not sum); reads an export file or a raw `pet-data.json`. New store keys are not carried over unless
   added there. Never let paths, `permission`, `rules` or model settings through; artifact ids are validated (file names).
@@ -43,10 +59,10 @@ This file summarises a long claude.ai session (Nov–Dec 2026) that built most o
   vendored in `src/renderer/vendor/katex` (0.16.47, woff2 fonts only); `markdown.js` renders it only where `katex` is loaded.
 - `artifacts.js` — artifact blocks in replies: ````` ````artifact html|svg|markdown|code:LANG Title `````. Saved to
   `userData/artifacts/<id>.html` (+ list in store, max 60). Same title in the same conversation = new version (replaces).
-  Pages run in `sandbox="allow-scripts allow-popups"` iframes; injected script routes web links to the browser and
+  Pages start with a CSP that blocks the network (`HEAD`) and run in `sandbox="allow-scripts allow-popups"` iframes; injected script routes web links to the browser and
   exposes `ojousama.say(text)` (bubble line, rate-limited, deduped) and `ojousama.ask(text)` (chat message, only with
   user activation). She decides herself when to make one (games like chess, tools, charts, keepable docs).
-- `renderer/markdown.js` — shared Markdown subset (UMD) for the board and artifact pages.
+- `renderer/markdown.js` — shared Markdown subset (UMD) for the board, the panel's chat and artifact pages.
 - i18n: `T(zh, en)` everywhere; static panel/board HTML strings need an entry in `renderer/i18n.js` (the i18n test checks
   page coverage). Language follows the system (Chinese → zh, else en).
 
