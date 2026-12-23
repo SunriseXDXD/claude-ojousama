@@ -81,7 +81,7 @@ class Agenda {
   tick(now = Date.now()) {
     const pet = this.pet
     if (this.running || pet.rule('agenda') === 'off' || !pet.hasAgent()) return
-    if (pet.isQuiet() || pet.chatBusy() || pet.bgBusy() || this.budgetLeft() <= 0) return
+    if (!pet.may('job') || pet.isQuiet() || pet.chatBusy() || pet.bgBusy() || this.budgetLeft() <= 0) return
     const job = this.dueJob(now)
     if (job) this.run(job, now)
   }

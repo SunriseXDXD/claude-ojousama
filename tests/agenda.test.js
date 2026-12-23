@@ -32,6 +32,7 @@ function fakePet({ settings = {}, growth = {}, idle = 30, acts = 0, actsAt = at(
     idleSec: () => idle,
     hasAgent: () => true,
     isQuiet: () => false,
+    may: () => true,
     chatBusy: () => false,
     bgBusy: () => false,
   }

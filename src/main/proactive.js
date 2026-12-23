@@ -130,7 +130,7 @@ class Proactive {
         pet.setSleeping(false)
       }
       if (this.catchUp(gone)) return
-      if (s.proactive && gone > 10 * MIN && !inQuietHours(s) && pet.canInterrupt()) {
+      if (pet.may('talk') && gone > 10 * MIN && pet.canInterrupt()) {
         pet.once('surprise', 1)
         const soon = pet.store.get('todos').filter((t) => !t.done && t.due && t.due - now < 3 * 60 * MIN)
         pet.say(pick(LINES.welcome) + (soon.length ? T(`\n「${soon[0].text}」（${fmtTime(soon[0].due)}）快到了，别忘了。`, `\n"${soon[0].text}" (${fmtTime(soon[0].due)}) is coming up. Don't forget.`) : ''), { ttl: 7000 })
@@ -147,13 +147,15 @@ class Proactive {
       return
     }
 
+    // You're concentrating: reminders and reports got through above, everything else waits.
+    if (pet.inFocus()) return
     if (!s.proactive || pet.isBusy() || this.sleeping || idle > 60 || pet.isQuiet()) return
     const quiet = inQuietHours(s)
     const petState = pet.store.get('pet')
 
     // First activity of the day.
     const today = dayKey()
-    if (petState.lastGreetDay !== today && new Date().getHours() >= 5 && !quiet) {
+    if (petState.lastGreetDay !== today && new Date().getHours() >= 5 && pet.may('talk')) {
       pet.store.patch('pet', { lastGreetDay: today })
       pet.gainXp(5, T('新的一天', 'a new day'))
       const open = pet.store.get('todos').filter((t) => !t.done)
@@ -180,6 +182,7 @@ class Proactive {
       }
       return
     }
+    if (!pet.may('talk')) return
 
     // Proactive attention: new downloads waiting to be tidied.
     if (now >= this.nextWatch) {
@@ -222,7 +225,7 @@ class Proactive {
 
     if (now >= this.nextPrank) {
       this.schedulePrank()
-      if (s.mischief > 0 && !(pet.emotionWaiting && pet.emotionWaiting())) {
+      if (s.mischief > 0 && pet.may('prank') && !(pet.emotionWaiting && pet.emotionWaiting())) {
         pet.prank()
         return
       }
@@ -240,7 +243,7 @@ class Proactive {
       return
     }
 
-    if (s.wander && now >= this.nextWander) {
+    if (s.wander && now >= this.nextWander && pet.may('prank')) {
       this.nextWander = now + rand(4, 10) * MIN
       if (!pet.isPerched() && !(pet.emotionWaiting && pet.emotionWaiting())) pet.wander() // sitting on a window (or waiting for you to touch her): stay put
     }

@@ -138,7 +138,8 @@ class Brain {
   /** Results of her background work wait in an inbox; show one every couple of minutes. */
   suggest(now) {
     const pet = this.pet
-    if (!pet.inboxCount() || now - (this.lastSuggest || 0) < 2 * MIN || !this.canSpeak(true)) return false
+    // nextSuggestion() already leaves out what may not be said now.
+    if (!pet.nextSuggestion() || now - (this.lastSuggest || 0) < 2 * MIN || !this.canSpeak(true, null)) return false
     this.lastSuggest = now
     pet.deliverSuggestion()
     return true
@@ -151,8 +152,10 @@ class Brain {
 
   // ------------------------------------------------------------ talking budget
 
-  canSpeak(urgent = false) {
+  /** kind: what etiquette.js is asked about (null = the caller has already checked). */
+  canSpeak(urgent = false, kind = 'talk') {
     const pet = this.pet
+    if (kind && !pet.may(kind)) return false
     if (this.isQuiet() || pet.isBusy() || !pet.userPresent()) return false
     if (!urgent && Date.now() < this.backoffUntil) return false
     const hourAgo = Date.now() - 60 * MIN
@@ -166,6 +169,7 @@ class Brain {
 
   /** Model looks she starts by herself are capped per hour (each one costs a model call). */
   canLook() {
+    if (!this.pet.may('look')) return false
     const hourAgo = Date.now() - 60 * MIN
     this.looks = (this.looks || []).filter((t) => t > hourAgo)
     return this.looks.length < this.level().looksPerHour
@@ -247,7 +251,7 @@ class Brain {
     if (!hit) return false
     const key = `${info.process}|${hit}`
     const last = this.focusNudged.get(key) || 0
-    if (now - last < 5 * MIN || !this.canSpeak(true) || !this.wants('focus')) return false
+    if (now - last < 5 * MIN || !this.canSpeak(true, 'focus-guard') || !this.wants('focus')) return false
     this.focusNudged.set(key, now)
     this.noteSpoke()
     const again = now - last < 15 * MIN // caught twice in a row: she gets properly cross
@@ -332,7 +336,7 @@ class Brain {
   async errorScan(info, now) {
     const pet = this.pet
     const L = this.level()
-    if (!L.errorScan || now < this.nextErrorScan || pet.isBusy()) return false // busy: scan again next time
+    if (!L.errorScan || now < this.nextErrorScan || pet.isBusy() || !pet.may('look')) return false // busy: scan again next time
     this.nextErrorScan = now + L.errorScan * this.backoff()
     if (info.own || info.shell || info.fullscreen || !pet.screenAllowed(info)) return false
     let img
@@ -399,10 +403,11 @@ class Brain {
     if (mood >= 2) pool.push('cheer', 'giggle', 'laugh')
     // Sitting on your windows is her favourite; the taskbar edge is the fallback.
     if (s.climbWindows) pool.push('climb', 'climb', 'climb', 'climb')
-    if (pet.hasUnlock('kitten')) pool.push('kitten')
-    if (pet.hasUnlock('magic')) pool.push('magic')
-    if (pet.hasUnlock('cheersign') && this.session.proc && now - this.session.since > 30 * MIN) pool.push('cheersign', 'cheersign')
-    if (pet.hasUnlock('gift') && now - (pet.store.get('pet').lastGiftAt || 0) > 3 * 864e5) pool.push('gift')
+    const chatty = pet.may('talk') // small movements are fine at any time, lines and scenes are not
+    if (chatty && pet.hasUnlock('kitten')) pool.push('kitten')
+    if (chatty && pet.hasUnlock('magic')) pool.push('magic')
+    if (chatty && pet.hasUnlock('cheersign') && this.session.proc && now - this.session.since > 30 * MIN) pool.push('cheersign', 'cheersign')
+    if (chatty && pet.hasUnlock('gift') && now - (pet.store.get('pet').lastGiftAt || 0) > 3 * 864e5) pool.push('gift')
     const act = pick(pool)
     if (act === 'sit') pet.perchOnTaskbar(rand(30, 75) * SEC)
     else if (act === 'climb') pet.climbAuto()
@@ -410,7 +415,7 @@ class Brain {
     else {
       pet.once(act, ['read', 'music', 'phone', 'write', 'relax', 'clean', 'umbrella'].includes(act) ? 4 : 2)
       const lines = LINES.idle[act]
-      if (lines && Math.random() < 0.3) pet.say(pick(lines), { ttl: 4000 })
+      if (lines && chatty && Math.random() < 0.3) pet.say(pick(lines), { ttl: 4000 })
     }
     return true
   }
@@ -420,7 +425,7 @@ class Brain {
     const e = this.lastError
     if (!e || e.accepted || e.declined || e.researched || idle < 180 || now - e.at > 15 * MIN) return
     // Sending screen content while the user is away needs both rules on "auto".
-    if (this.pet.rule('research') === 'off' || this.pet.rule('screen') !== 'auto') return
+    if (this.pet.rule('research') === 'off' || this.pet.rule('screen') !== 'auto' || !this.pet.may('look')) return
     e.researched = true
     this.pet.preResearch(e)
   }

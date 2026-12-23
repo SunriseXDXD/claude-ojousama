@@ -28,6 +28,7 @@ const P = require('./persona')
 const { T, lang } = require('./i18n')
 const { Motion } = require('./motion')
 const { Proactive, inQuietHours } = require('./proactive')
+const { mayInitiate } = require('./etiquette')
 const pranks = require('./pranks')
 const { Notes } = require('./notes')
 const tidy = require('./tidy')
@@ -601,6 +602,17 @@ function isBusy() {
  * Important things (alerts, reports) may interrupt idle chatter, but never a drag, typing,
  * a scripted scene, a running chat or a question that is still waiting for an answer.
  */
+/** May she start this on her own right now? (etiquette.js has the rules) */
+function may(kind) {
+  return mayInitiate(kind, {
+    onboarded: true,
+    proactive: S().proactive !== false,
+    quietHours: inQuietHours(S()),
+    focus: inFocus(),
+    quietNow: !!(brain && brain.isQuiet()),
+    looksPerHour: brain ? brain.level().looksPerHour : 0,
+  })
+}
 function canInterrupt() {
   return !!(petWin && petWin.isVisible() && !state.hidden && !state.dragging && !state.inputOpen && !state.scripted && !(state.transit > 0) && !motion.busy && !state.chatRun && !state.pumping && !state.askOpen)
 }
@@ -1289,7 +1301,7 @@ async function remark() {
     state.remarkRun = null
     if (!res.ok) return console.error('[remark]', res.error)
     store.patch('pet', { remarkSessionId: res.sessionId, remarkCount: res.sessionId === pet.remarkSessionId ? (pet.remarkCount || 0) + 1 : 1 })
-    if (isBusy()) return
+    if (isBusy() || !may('talk')) return // things may have changed while she was thinking
     const { text, actions } = P.extractActions(res.final)
     if (text) {
       say(text, { ttl: 8000 })
@@ -2427,7 +2439,7 @@ async function climbTo(seat, cx) {
     return false
   }
   startPerch(seat, rnd(90, 240) * 1000)
-  if (Math.random() < 0.6) say(P.pick(P.LINES.perch), { ttl: 3500 })
+  if (may('talk') && Math.random() < 0.6) say(P.pick(P.LINES.perch), { ttl: 3500 })
   logActivity('prank', T(`${from && from.kind === 'window' ? '跳到' : '爬到'}了 ${appName(seat.win.process)} 的窗口上坐着`, `${from && from.kind === 'window' ? 'Hopped' : 'Climbed'} onto the ${appName(seat.win.process)} window for a seat`))
   return true
 }
@@ -2631,7 +2643,7 @@ function perchOnTaskbar(ms) {
   petWin.moveTop()
   clearInterval(state.perchTimer)
   state.perchTimer = setInterval(perchTick, 1000)
-  if (Math.random() < 0.3) say(T(`${P.me()}在任务栏边上坐一会儿。`, "I'll sit by the taskbar for a while."), { ttl: 3000 })
+  if (may('talk') && Math.random() < 0.3) say(T(`${P.me()}在任务栏边上坐一会儿。`, "I'll sit by the taskbar for a while."), { ttl: 3000 })
   return true
 }
 
@@ -2745,6 +2757,8 @@ async function climbNow() {
 
 /** Prank hook: start a real look before she peeks in from the edge. */
 function peekLook() {
+  if (!may('look') || !brain || !brain.canLook()) return Promise.resolve(null)
+  brain.noteLook() // counts towards the hourly limit like any other look she starts
   return glance('peek').then((g) => (g && g.text && !g.actions.some((a) => a.action === 'quiet') ? g : null))
 }
 
@@ -2797,10 +2811,12 @@ function queueSuggestion(s) {
 }
 
 const SUGGEST_ANIM = { brief: 'wave', pulse: 'magnify', tip: 'point', insight: 'write', levelup: 'gift', gift: 'gift', stock: 'magnify' }
+/** The oldest one she may bring up now; the stock watch was set up by the user, so it always may. */
+const nextSuggestion = () => store.get('inbox').find((s) => s.kind === 'stock' || may('talk')) || null
 /** Show the oldest waiting suggestion once. Replaced = try again later; ignored = gone (never nagged). */
 async function deliverSuggestion() {
   if (state.suggesting || !userPresent() || !canInterrupt() || (brain && brain.isQuiet())) return false
-  const s = store.get('inbox')[0]
+  const s = nextSuggestion()
   if (!s) return false
   const drop = () => store.set('inbox', store.get('inbox').filter((x) => x.id !== s.id))
   if (Date.now() - s.createdAt > 12 * 3600e3) {
@@ -2969,7 +2985,7 @@ async function updateTick(now = Date.now()) {
 
 function maybeAnnounceUpdate(now = Date.now()) {
   const info = updater && updater.available
-  if (!info || state.announcingUpdate || !userPresent() || !canInterrupt() || isBusy() || (brain && brain.isQuiet())) return false
+  if (!info || state.announcingUpdate || !may('talk') || !userPresent() || !canInterrupt() || isBusy() || (brain && brain.isQuiet())) return false
   if (!updater.constructor.shouldNotify(info, store.get('update'), now)) return false
   announceUpdate(info)
   return true
@@ -3105,7 +3121,7 @@ async function weatherTick(now = Date.now()) {
   const today = new Date().toDateString()
   const h = new Date().getHours()
   if (store.get('pet').lastRainDay === today || h < 6 || h >= 20 || d.rainChance < 60) return
-  if (!userPresent() || !canInterrupt() || (brain && brain.isQuiet())) return
+  if (!may('talk') || !userPresent() || !canInterrupt() || (brain && brain.isQuiet())) return
   store.patch('pet', { lastRainDay: today })
   once('umbrella', 3)
   say(weather.raining() ? T(`外面${d.desc}，出门记得带伞☂……淋湿了${P.me()}可不管。`, `It's ${d.desc} outside. Take an umbrella ☂… I won't care if you get soaked.`) : T(`${d.city}今天可能下雨（降雨概率 ${d.rainChance}%），出门记得带伞☂`, `It may rain in ${d.city} today (${d.rainChance}% chance). Take an umbrella ☂`), { ttl: 8000 })
@@ -3915,6 +3931,8 @@ const controller = {
   },
   emotionWaiting,
   // proactive behaviour
+  may,
+  nextSuggestion,
   canInterrupt,
   userPresent,
   logActivity,
