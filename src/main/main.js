@@ -151,6 +151,9 @@ const state = {
   pomodoro: null,
   scripted: false, // prank / trip / wander in progress
   pendingSay: new Map(),
+  liveId: null, // the bubble a reply is streaming into (sayLive)
+  liveNext: null, // its newest text: { text, onBoard }
+  liveTimer: null,
   lastHover: 0,
   bubbleUntil: 0,
   tasks: new Map(),
@@ -507,7 +510,8 @@ const REPLACED = '__replaced'
 function say(text, { ttl, buttons, sticky, board: onBoard } = {}) {
   const full = text
   if (onBoard !== false) text = toBoard(text, onBoard || {})
-  const id = uid('b')
+  // The finished answer takes over the bubble it was streaming into, so it doesn't pop in again.
+  const id = endLive() || uid('b')
   dropPending()
   // A bubble that points at the blackboard stays long enough to be noticed.
   const life = sticky ? 0 : ttl != null ? ttl : Math.max(text !== full ? 12000 : 0, Math.min(40000, 3500 + text.length * 140))
@@ -523,11 +527,47 @@ function say(text, { ttl, buttons, sticky, board: onBoard } = {}) {
     if (life) setTimeout(() => state.pendingSay.has(id) && (state.pendingSay.delete(id), done(null)), life + 200)
   })
 }
+const LIVE_MS = 80
+/**
+ * A reply still being written: the first piece opens one bubble, later ones only change its text (at most every
+ * LIVE_MS, newest text wins). It stays up until say() takes it over or hush() closes it.
+ */
+function sayLive(text, onBoard) {
+  state.liveNext = { text, onBoard }
+  if (state.liveId) {
+    if (!state.liveTimer) state.liveTimer = setTimeout(sendLive, LIVE_MS)
+    return
+  }
+  dropPending()
+  state.askOpen = null
+  state.liveId = uid('b')
+  sendLive(true)
+}
+function sendLive(first) {
+  state.liveTimer = null
+  const text = toBoard(state.liveNext.text, state.liveNext.onBoard || {})
+  state.bubbleUntil = Infinity
+  sendPet(first === true ? { type: 'say', id: state.liveId, text, buttons: [], ttl: 0, live: true } : { type: 'say-update', id: state.liveId, text })
+}
+/** Drop an update that hasn't been sent yet; the bubble stays for whatever is said next. */
+function settleLive() {
+  clearTimeout(state.liveTimer)
+  state.liveTimer = null
+}
+/** The stream is over; returns the id of its bubble (null when nothing was streaming). */
+function endLive() {
+  settleLive()
+  const id = state.liveId
+  state.liveId = null
+  state.liveNext = null
+  return id
+}
 function dropPending() {
   for (const [, resolve] of state.pendingSay) resolve(REPLACED)
   state.pendingSay.clear()
 }
 function hush() {
+  endLive()
   dropPending()
   state.bubbleUntil = 0
   sendPet({ type: 'hush' })
@@ -1080,7 +1120,7 @@ function handleChatEvent(evt) {
       const { text } = P.extractActions(evt.text)
       const turn = state.turn
       if (turn) turn.text = text
-      if (text) say(text, { sticky: true, board: turn ? { id: turn.id, title: turn.title, diffs: turn.diffs, live: true } : {} })
+      if (text) sayLive(text, turn ? { id: turn.id, title: turn.title, diffs: turn.diffs, live: true } : {})
       break
     }
     case 'tool_call': {
@@ -1148,8 +1188,10 @@ async function chatTurn(job) {
     res = { ok: false, error: e.message }
   }
   chip(null)
+  settleLive()
   if (epoch !== state.chatEpoch) {
     // Cancelled by a new conversation or another AI core: this reply belongs to neither.
+    if (state.liveId) hush()
     state.chatRun = null
     state.activity = null
     state.turn = null

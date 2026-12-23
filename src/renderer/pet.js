@@ -330,14 +330,21 @@ function formatText(raw) {
   return html.replace(/^(<br>)+|(<br>)+$/g, '')
 }
 
-function showBubble({ id, text, buttons, ttl }) {
+const atBottom = () => bubbleText.scrollHeight - bubbleText.scrollTop - bubbleText.clientHeight < 8
+
+function showBubble({ id, text, buttons, ttl, live }) {
   clearTimeout(bubbleTimer)
   clearInterval(typeTimer)
+  // The finished answer arriving in the bubble it was streaming into: only the content changes.
+  const same = id === currentBubbleId && !bubble.classList.contains('hidden')
+  const follow = same && atBottom()
   currentBubbleId = id
-  bubble.classList.remove('hidden')
-  bubble.style.animation = 'none'
-  void bubble.offsetWidth
-  bubble.style.animation = ''
+  if (!same) {
+    bubble.classList.remove('hidden')
+    bubble.style.animation = 'none'
+    void bubble.offsetWidth
+    bubble.style.animation = ''
+  }
   bubble.dataset.long = text.length > 140 ? '1' : ''
   bubbleButtons.innerHTML = ''
   for (const b of buttons || []) {
@@ -351,7 +358,11 @@ function showBubble({ id, text, buttons, ttl }) {
     bubbleButtons.appendChild(el)
   }
   const plain = text.length <= 120 && !text.includes('```')
-  if (plain) {
+  if (same || live) {
+    const top = same ? bubbleText.scrollTop : 0
+    bubbleText.innerHTML = formatText(text)
+    bubbleText.scrollTop = follow ? bubbleText.scrollHeight : top
+  } else if (plain) {
     let n = 0
     const step = Math.max(1, Math.ceil(text.length / 40))
     bubbleText.innerHTML = ''
@@ -366,6 +377,17 @@ function showBubble({ id, text, buttons, ttl }) {
     bubbleText.scrollTop = 0
   }
   if (ttl > 0) bubbleTimer = setTimeout(hideBubble, ttl)
+  lastKey = ''
+}
+
+/** More of a reply that is still being written. A bubble you closed (or that was replaced) stays as it is. */
+function updateBubble({ id, text }) {
+  if (id !== currentBubbleId) return
+  const follow = atBottom()
+  const top = bubbleText.scrollTop
+  bubble.dataset.long = text.length > 140 ? '1' : ''
+  bubbleText.innerHTML = formatText(text)
+  bubbleText.scrollTop = follow ? bubbleText.scrollHeight : top
   lastKey = ''
 }
 
@@ -584,6 +606,9 @@ pet.on('pet:cmd', async (cmd) => {
       break
     case 'say':
       showBubble(cmd)
+      break
+    case 'say-update':
+      updateBubble(cmd)
       break
     case 'hush':
       hideBubble()

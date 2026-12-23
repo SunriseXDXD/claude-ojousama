@@ -71,7 +71,7 @@ globalThis.testMain = {
   chatTurn, swapChat, artifactEvent, exportMemory, importMemory,
   setStore(s, g) { store = s; growth = g },
   setArtifacts(a) { artifacts = a },
-  state, controller, currentBase, heldEmotion, holdEmotion, endHeld, reactionFor, runActions, say, toBoard, replayMessage, replayActivity,
+  state, controller, currentBase, heldEmotion, holdEmotion, endHeld, reactionFor, runActions, say, hush, handleChatEvent, toBoard, replayMessage, replayActivity,
   setBoard(b) { board = b },
   initialize(data, sense) {
     store = { get: k => data[k], set: (k,v) => data[k]=v, patch: (k,p) => data[k]={...data[k],...p} };
@@ -194,6 +194,51 @@ main.initialize(data, sense)
   assert.equal(bubbles.at(-1), long, 'turned off in settings: everything stays in the bubble')
   assert.equal(written.length, 2)
   data.settings.boardAuto = true
+  // Streaming: one bubble for the whole answer. A new id per chunk replayed the pop-in animation, whose first frame is transparent.
+  {
+    const cmds = [], send = lastWindow.webContents.send
+    const wait = (ms) => new Promise((r) => setTimeout(r, ms))
+    const of = (type) => cmds.filter((c) => c.type === type)
+    lastWindow.webContents.send = (_ch, cmd) => cmds.push(cmd)
+    for (let i = 1; i <= 10; i++) main.handleChatEvent({ type: 'text', text: '字'.repeat(i) })
+    await wait(200)
+    const says = of('say')
+    assert.equal(says.length, 1, 'one bubble for the whole answer')
+    assert.deepEqual([says[0].live, says[0].ttl], [true, 0])
+    assert.equal(of('say-update').length, 1, 'a burst of chunks is one update')
+    assert.equal(of('say-update').at(-1).id, says[0].id)
+    assert.equal(of('say-update').at(-1).text, '字'.repeat(10))
+    assert.equal(main.state.bubbleUntil, Infinity, 'it stays up while she writes')
+    main.handleChatEvent({ type: 'text', text: '字'.repeat(11) })
+    main.say('写完了。')
+    assert.equal(cmds.at(-1).id, says[0].id, 'the finished answer takes over the same bubble')
+    assert.ok(!cmds.at(-1).live)
+    await wait(120)
+    assert.equal(cmds.at(-1).text, '写完了。', 'no late chunk overwrites the finished answer')
+    main.say('下一句。')
+    assert.notEqual(cmds.at(-1).id, says[0].id, 'the next line is a new bubble')
+    // A CLI that sends the whole text once, without streaming.
+    cmds.length = 0
+    main.handleChatEvent({ type: 'text', text: '一整段' })
+    assert.equal(of('say').length, 1)
+    assert.equal(of('say')[0].text, '一整段')
+    // Long text while streaming: on the blackboard as "being written", the bubble keeps the first sentence.
+    const n = written.length
+    main.handleChatEvent({ type: 'text', text: long })
+    await wait(120)
+    assert.equal(written.length, n + 1)
+    assert.equal(written.at(-1).entry.items[0].text, long)
+    assert.ok(of('say-update').at(-1).text.startsWith('改好了。') && of('say-update').at(-1).text.length < 80)
+    // hush ends the stream: nothing comes after it, and the next chunk opens a new bubble.
+    main.handleChatEvent({ type: 'text', text: '一整段话' })
+    main.hush()
+    await wait(120)
+    assert.equal(cmds.at(-1).type, 'hush')
+    main.handleChatEvent({ type: 'text', text: '新的' })
+    assert.equal(cmds.at(-1).type, 'say')
+    main.hush()
+    lastWindow.webContents.send = send
+  }
   // Replay (▶ in the panel): a past reply is said again, math goes back on the board; an activity is retold.
   const savedChat = data.chat, savedActs = data.activity
   data.chat = { messages: [{ role: 'user', text: '求导', ts: 101 }, { role: 'assistant', text: '导数是 $2x$。', ts: 102 }, { role: 'assistant', text: '哼，记住了。', ts: 103 }] }
