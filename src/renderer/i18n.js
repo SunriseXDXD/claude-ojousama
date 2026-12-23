@@ -101,6 +101,12 @@ const EN = {
   日记: 'Diary',
   她最近学了: 'Recently learned',
   '🌱 现在整理一次记忆': '🌱 Tidy memories now',
+  换电脑: 'Moving computers',
+  把她的记忆带到另一台电脑: 'Take her memory to another computer',
+  导出记忆: 'Export memory',
+  导入记忆: 'Import memory',
+  '导入是合并，不会删掉这台电脑上的东西；路径和权限设置不会带过来。导出的文件里有聊天记录，请自己收好。':
+    'Importing merges and never deletes what is on this computer; paths and permission settings are not carried over. The exported file contains your chats, so keep it safe.',
   她记得的事: 'What she remembers',
   '让她记住…（例如：我每天 10 点开站会）': 'Have her remember… (e.g. I have stand-up at 10 every day)',
   记住: 'Remember',

@@ -66,6 +66,11 @@ if ($LASTEXITCODE -ge 8) { throw "robocopy src failed ($LASTEXITCODE)" }
 robocopy (Join-Path $src 'assets') (Join-Path $appDir 'assets') /MIR /XD raw reference /NFL /NDL /NJH /NJS /NP | Out-Null
 if ($LASTEXITCODE -ge 8) { throw "robocopy assets failed ($LASTEXITCODE)" }
 Copy-Item -Force (Join-Path $src 'package.json') (Join-Path $appDir 'package.json')
+# Lets the exe find the app when it is started without a path (Start menu, login item, double-click).
+$loader = Join-Path $rt 'resources\app'
+New-Item -ItemType Directory -Force $loader | Out-Null
+Copy-Item -Force (Join-Path $src 'tools\win-loader.js') (Join-Path $loader 'index.js')
+Set-Content -LiteralPath (Join-Path $loader 'package.json') -Value '{"name":"claude-ojousama","main":"index.js"}' -Encoding ascii
 
 # 3. Desktop shortcut (the app itself maintains the Start Menu one, with its AppUserModelID)
 if (-not $NoDesktopShortcut) {

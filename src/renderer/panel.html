@@ -195,6 +195,13 @@
           <button id="reflect-now" class="primary">🌱 现在整理一次记忆</button>
           <span id="reflect-state" class="muted"></span>
         </div>
+        <h3>换电脑 <span class="muted">把她的记忆带到另一台电脑</span></h3>
+        <div class="row">
+          <button type="button" id="mem-export">导出记忆</button>
+          <button type="button" id="mem-import">导入记忆</button>
+        </div>
+        <p class="muted">导入是合并，不会删掉这台电脑上的东西；路径和权限设置不会带过来。导出的文件里有聊天记录，请自己收好。</p>
+        <p id="mem-move-state" class="muted wrap-any" role="status" hidden></p>
         <h3>她记得的事</h3>
         <form id="mem-form" class="row">
           <input id="mem-text" placeholder="让她记住…（例如：我每天 10 点开站会）" maxlength="200" required />

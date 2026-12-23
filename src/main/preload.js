@@ -61,6 +61,8 @@ const INVOKE = [
   'goal:answer',
   'memory:add',
   'memory:remove',
+  'memory:export',
+  'memory:import',
   'activity:clear',
   'activity:replay',
   'chat:replay',

@@ -369,4 +369,4 @@ class Growth {
   }
 }
 
-module.exports = { Growth, KINDS, UNLOCKS, levelFor, levelStart, tokens, similarity, cleanLine, cleanLearned, dayStr }
+module.exports = { Growth, KINDS, MEM_KINDS, MAX_MEMORIES, UNLOCKS, levelFor, levelStart, tokens, similarity, cleanLine, cleanLearned, dayStr }

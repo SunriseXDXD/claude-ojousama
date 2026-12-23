@@ -37,12 +37,13 @@ class FakeRun extends EventEmitter {
   kill() { this.killed = true }
 }
 const electron = {
+  pick: {},
   app: { commandLine: { appendSwitch() {} }, setAppUserModelId() {}, requestSingleInstanceLock: () => false, quit() {}, getPath: () => __dirname },
   powerMonitor: { getSystemIdleTime: () => 0 },
   BrowserWindow: FakeWindow,
   screen: { getPrimaryDisplay:()=>({workArea:{x:0,y:0,width:1600,height:900}}),getDisplayNearestPoint:()=>({workArea:{x:0,y:0,width:1600,height:900}}) },
   Menu: { buildFromTemplate:items=>items },
-  dialog: { showMessageBox: async (_window, options) => { dialogs.push(options); return { response: 0 } } },
+  dialog: { showSaveDialog: async () => electron.pick.save, showOpenDialog: async () => electron.pick.open, showMessageBox: async (_window, options) => { dialogs.push(options); return { response: 0 } } },
 }
 const context = {
   require(name) {
@@ -67,7 +68,8 @@ vm.createContext(context)
 vm.runInContext(source + `
 globalThis.testMain = {
   startRun, snapshot, glance, setSettings, refreshScreenCapabilities, createPetWindow, togglePet,
-  chatTurn, swapChat, artifactEvent,
+  chatTurn, swapChat, artifactEvent, exportMemory, importMemory,
+  setStore(s, g) { store = s; growth = g },
   setArtifacts(a) { artifacts = a },
   state, controller, currentBase, heldEmotion, holdEmotion, endHeld, reactionFor, runActions, say, toBoard, replayMessage, replayActivity,
   setBoard(b) { board = b },
@@ -313,5 +315,46 @@ main.initialize(data, sense)
     setAutoStart({isPackaged:false,setLoginItemSettings:settings=>login.push(settings)},true,'/source',{platform:'darwin',executable:'/Electron'})
     assert.deepEqual(login,[{openAtLogin:true,path:'/Electron',args:['/source']}])
   } finally { fs.rmSync(startupDir,{recursive:true,force:true}) }
+  // Moving her memory: export on one computer, import on another, through the file dialogs.
+  {
+    const { Store } = require('../src/main/store')
+    const { Growth } = require('../src/main/growth')
+    const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'ojousama-move-test-'))
+    try {
+      const mac = new Store(path.join(dir, 'mac')), pc = new Store(path.join(dir, 'pc'))
+      const macGrowth = new Growth(mac), pcGrowth = new Growth(pc)
+      macGrowth.addMemory('养了一只叫团子的猫', { source: 'user' })
+      pcGrowth.addMemory('我每天十点开站会', { source: 'user' })
+      mac.patch('settings', { userName: '阿峰', cwd: '/Users/x', permission: 'workspace-write' })
+      mac.patch('growth', { xp: 260 })
+      const file = path.join(dir, 'her memory.json')
+      main.setStore(mac, macGrowth)
+      electron.pick.save = { canceled: true }
+      assert.equal(await main.exportMemory(), null, 'cancelled: nothing written')
+      electron.pick.save = { canceled: false, filePath: file }
+      assert.equal((await main.exportMemory()).ok, true)
+      assert.ok(fs.existsSync(file))
+      main.setStore(pc, pcGrowth)
+      electron.pick.open = { canceled: true, filePaths: [] }
+      assert.equal(await main.importMemory(), null)
+      const junk = path.join(dir, 'junk.json')
+      fs.writeFileSync(junk, '{}')
+      electron.pick.open = { canceled: false, filePaths: [junk] }
+      assert.equal((await main.importMemory()).ok, false)
+      assert.equal(pc.get('memories').length, 1, 'a wrong file changes nothing')
+      electron.pick.open = { canceled: false, filePaths: [file] }
+      const res = await main.importMemory()
+      assert.equal(res.ok, true, res.text)
+      const saved = JSON.parse(fs.readFileSync(pc.file, 'utf8'))
+      assert.equal(saved.memories.length, 2, 'written to disk at once')
+      assert.equal(saved.growth.xp, 260)
+      assert.deepEqual([saved.settings.userName, saved.settings.cwd, saved.settings.permission], ['阿峰', '', 'read-only'])
+      const backups = fs.readdirSync(path.dirname(pc.file)).filter((f) => f.startsWith('pet-data.backup-'))
+      assert.equal(backups.length, 1, 'one backup, none for the wrong file')
+      assert.equal(JSON.parse(fs.readFileSync(path.join(path.dirname(pc.file), backups[0]), 'utf8')).memories.length, 1)
+      clearTimeout(mac.timer)
+      clearTimeout(pc.timer)
+    } finally { fs.rmSync(dir, { recursive: true, force: true }) }
+  }
   console.log('PASS main Claude backend, manual-image, capability, held-feeling, blackboard, artifacts, per-core chat and desktop-mode integration')
 })().catch(error => { console.error(error); process.exitCode=1 })

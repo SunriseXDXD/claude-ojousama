@@ -9,8 +9,9 @@ This file summarises a long claude.ai session (Nov–Dec 2026) that built most o
 - `npm start` — run from source (dev). `npm run install-app` — build + install to `~/Applications` (macOS) and launch.
 - `npm test` — node test files chained in package.json (add new test files there). `npm run check` — syntax check of
   `src/main`, `src/main/characters`, `src/renderer`.
-- `tests/main.test.js` and `tests/updater.test.js` need the real Electron/macOS environment; they fail in Linux sandboxes
-  (Electron binary / release-asset arch) — not a code problem.
+- `tests/main.test.js` needs Electron's binary for the current OS, and `tests/updater.test.js` a release asset for its
+  arch. Both pass on x64 Linux after `npm ci`; they fail where `node_modules` came from another OS or on arm64 Linux
+  (e.g. a VM that mounts the Mac's folder) — not a code problem.
 - macOS: run `npm run setup-signing` once. It creates a stable local code-signing identity so Screen Recording
   permission survives rebuilds (ad-hoc signatures change every build). `install-app` resets TCC when the signature changes.
 - Updates: a source install checks the checkout's upstream branch (`git fetch`, e.g. origin/main) against the commit
@@ -34,6 +35,9 @@ This file summarises a long claude.ai session (Nov–Dec 2026) that built most o
   backticks (``\`\`\`\``) when editing. Use `P.me()`, `P.name()`, `P.voice()`, `P.sign()` in strings, never hard-coded 本小姐.
 - `store.js` — settings + data (`chat` = current core's conversation, `chats` = other cores' conversations by backend
   id, `artifacts`). Unknown backend resets to claude.
+- `transfer.js` — moving to another computer (panel → 成长 → 导出/导入记忆). `mergeData(local, incoming)` is pure and
+  idempotent (max, not sum); reads an export file or a raw `pet-data.json`. New store keys are not carried over unless
+  added there. Never let paths, `permission`, `rules` or model settings through; artifact ids are validated (file names).
 - `blackboard.js` + `renderer/board.*` — only when needed: code, LaTeX math, tables, very long replies (>420 zh /
   1100 en chars or >14 lines), red/green diffs, artifacts; ordinary prose stays in the bubble. Math is drawn by KaTeX
   vendored in `src/renderer/vendor/katex` (0.16.47, woff2 fonts only); `markdown.js` renders it only where `katex` is loaded.

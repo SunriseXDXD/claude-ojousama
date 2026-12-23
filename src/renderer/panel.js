@@ -534,6 +534,21 @@ $('#mem-form').addEventListener('submit', async (e) => {
     setTimeout(() => input.setCustomValidity(''), 2500)
   }
 })
+for (const [id, channel] of [['#mem-export', 'memory:export'], ['#mem-import', 'memory:import']]) {
+  $(id).addEventListener('click', async () => {
+    const buttons = [$('#mem-export'), $('#mem-import')]
+    for (const b of buttons) b.disabled = true
+    try {
+      const r = await pet.invoke(channel)
+      if (!r) return // cancelled
+      const line = $('#mem-move-state')
+      line.textContent = (r.ok ? '✓ ' : '⚠️ ') + r.text
+      line.hidden = false
+    } finally {
+      for (const b of buttons) b.disabled = false
+    }
+  })
+}
 $('#goal-form').addEventListener('submit', (e) => {
   e.preventDefault()
   const title = $('#goal-title').value.trim()

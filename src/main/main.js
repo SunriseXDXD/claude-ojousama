@@ -36,6 +36,7 @@ const { ScreenSense } = require('./screen')
 const { Brain } = require('./brain')
 const senses = require('./senses')
 const { Growth } = require('./growth')
+const { exportData, parseImport, mergeData, backupFile } = require('./transfer')
 const { Agenda } = require('./agenda')
 const { Weather } = require('./weather')
 const { Updater } = require('./updater')
@@ -3451,6 +3452,55 @@ function setSettings(partial) {
   return s
 }
 
+// ---------------------------------------------------------------- moving to another computer
+
+const MAX_IMPORT_BYTES = 200 * 1024 * 1024
+const panelParent = () => (panelWin && !panelWin.isDestroyed() ? panelWin : undefined)
+
+/** Save what she remembers to a file the user picks. null = cancelled, else { ok, text } for the panel. */
+async function exportMemory() {
+  const d = new Date()
+  const day = `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`
+  const r = await dialog.showSaveDialog(panelParent(), { defaultPath: path.join(app.getPath('documents'), `claude-ojousama-memory-${day}.json`), filters: [{ name: 'JSON', extensions: ['json'] }] })
+  if (r.canceled || !r.filePath) return null
+  try {
+    fs.writeFileSync(r.filePath, JSON.stringify(exportData(store.data)), { encoding: 'utf8', mode: 0o600 })
+  } catch (e) {
+    return { ok: false, text: T('没能保存：', "Couldn't save: ") + e.message }
+  }
+  return { ok: true, text: T(`已导出到 ${r.filePath}`, `Exported to ${r.filePath}`) }
+}
+
+/** Merge a memory file from another computer into hers; the data file is backed up first. */
+async function importMemory() {
+  const r = await dialog.showOpenDialog(panelParent(), { properties: ['openFile'], filters: [{ name: 'JSON', extensions: ['json'] }] })
+  if (r.canceled || !r.filePaths[0]) return null
+  let summary
+  let backup
+  try {
+    if (fs.statSync(r.filePaths[0]).size > MAX_IMPORT_BYTES) throw new Error(T('文件太大了', 'The file is too large'))
+    const { patch, summary: sum } = mergeData(store.data, parseImport(fs.readFileSync(r.filePaths[0], 'utf8')))
+    store.flush()
+    backup = backupFile(store.file)
+    const { settings, ...parts } = patch
+    for (const [key, value] of Object.entries(parts)) store.set(key, value)
+    if (Object.keys(settings).length) setSettings(settings)
+    if (artifacts) for (const id of sum.stalePages) artifacts.dropFile(id)
+    store.flush()
+    summary = sum
+  } catch (e) {
+    return { ok: false, text: T('没能导入：', "Couldn't import: ") + e.message }
+  }
+  const n = summary
+  const text = T(
+    `导入好了：新增 ${n.memories} 条记忆、${n.messages} 条聊天、${n.todos} 个待办、${n.goals} 个目标、${n.artifacts} 个作品。导入前的数据备份在 ${backup}`,
+    `Imported: ${n.memories} new memories, ${n.messages} chat messages, ${n.todos} to-dos, ${n.goals} goals, ${n.artifacts} artifacts. The data from before is backed up in ${backup}`
+  )
+  logActivity('memory', T(`接上了另一台电脑的记忆：新增 ${n.memories} 条记忆、${n.messages} 条聊天`, `Took over the memory from another computer: ${n.memories} new memories, ${n.messages} chat messages`))
+  store.flush()
+  return { ok: true, text }
+}
+
 // ---------------------------------------------------------------- IPC
 
 /** Where the cursor holds her while she dangles: the hand on her collar, at the top of the dangle sprite. */
@@ -3759,6 +3809,8 @@ function wireIpc() {
     return weather.refresh().then(() => broadcast())
   })
   ipcMain.handle('memory:remove', (_e, id) => removeMemory(id))
+  ipcMain.handle('memory:export', () => exportMemory())
+  ipcMain.handle('memory:import', () => importMemory())
   ipcMain.handle('chat:replay', (_e, ts) => replayMessage(Number(ts)))
   ipcMain.handle('activity:replay', (_e, ts) => replayActivity(Number(ts)))
   ipcMain.handle('activity:clear', () => {
