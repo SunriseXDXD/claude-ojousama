@@ -116,7 +116,7 @@
 
       <section id="tab-tasks" class="tab">
         <h3>后台任务</h3>
-        <p class="muted">交给 Claude Ojousama 在后台慢慢做，完成后会通知你。每个任务使用独立会话。</p>
+        <p class="muted" id="task-hint">交给她在后台慢慢做，完成后会通知你。每个任务使用独立会话。</p>
         <form id="task-form">
           <textarea id="task-text" rows="3" placeholder="例如：把 Downloads 里的图片按月份整理成文件夹，并汇报整理结果" required></textarea>
           <div class="row"><span class="grow"></span><button class="primary">开始任务</button></div>
@@ -146,7 +146,7 @@
           <div id="sd-compare" class="compare"></div>
           <p id="sd-level" class="stock-line"></p>
           <div class="row">
-            <button type="button" id="sd-analyze">让本小姐查查为什么跌</button>
+            <button type="button" id="sd-analyze">让她查查为什么跌</button>
             <span class="grow"></span>
             <button type="button" id="sd-close">收起图表</button>
           </div>
@@ -350,7 +350,7 @@
             <option value="off">关闭</option>
           </select>
         </label>
-        <label>这些窗口从不看（进程名或标题关键词，每行一个）
+        <label>这些窗口从不看（进程名或标题关键词，每行一个；app: 开头只比对进程名）
           <textarea data-list="screenBlock" rows="3"></textarea>
         </label>
         <label class="check"><input data-key="quietInMeetings" data-requires="foreground" type="checkbox" />开会时保持安静</label>

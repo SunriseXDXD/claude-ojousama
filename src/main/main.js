@@ -236,7 +236,7 @@ function createPetWindow() {
 
 function petInit() {
   const [w, h] = petSize()
-  return { manifest: MANIFEST, images: SPRITE_URLS, scale: S().scale, size: [w, h], maxW: MAX_W, maxH: MAX_H, bubbleH: BUBBLE_H }
+  return { manifest: MANIFEST, images: SPRITE_URLS, scale: S().scale, size: [w, h], maxW: MAX_W, maxH: MAX_H, bubbleH: BUBBLE_H, characterName: P.name(), characterMe: P.me() }
 }
 
 function resizePet() {
@@ -3465,6 +3465,7 @@ function snapshot() {
     busy: !!state.chatRun,
     backendName: backend().name,
     characterName: P.name(),
+    characterMe: P.me(),
     characterIcon: pathToFileURL(charAsset('head.png', 'icon.png')).href,
     character: P.character().id,
     backend: backend().id,

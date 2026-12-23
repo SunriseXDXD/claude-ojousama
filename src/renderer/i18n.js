@@ -62,7 +62,7 @@ const EN = {
   交给她: 'Hand it over',
   // tasks
   后台任务: 'Background tasks',
-  '交给 Claude Ojousama 在后台慢慢做，完成后会通知你。每个任务使用独立会话。': 'Claude Ojousama works on these in the background and lets you know when done. Each task has its own session.',
+  '交给她在后台慢慢做，完成后会通知你。每个任务使用独立会话。': "She works on these in the background and lets you know when they're done. Each task has its own session.",
   '例如：把 Downloads 里的图片按月份整理成文件夹，并汇报整理结果': 'e.g. Sort the images in Downloads into folders by month and report the result',
   开始任务: 'Start task',
   // stocks
@@ -74,7 +74,7 @@ const EN = {
   '5 年': '5Y',
   和过去比: 'Versus the past',
   '● 现价 | 均价 条：区间最低到最高': '● price | average bar: range low to high',
-  让本小姐查查为什么跌: 'Ask her why it dropped',
+  让她查查为什么跌: 'Ask her why it dropped',
   收起图表: 'Hide chart',
   '长期上涨 · 最近急跌': 'Long-term risers · sharp recent drop',
   全部观察: 'All watched',
@@ -200,7 +200,7 @@ const EN = {
   每次先问我: 'Ask me each time',
   关闭: 'Off',
   '你离开时，先帮你查刚才的报错': 'When you step away, look into the error you just had',
-  '这些窗口从不看（进程名或标题关键词，每行一个）': 'Never look at these windows (process name or title keyword, one per line)',
+  '这些窗口从不看（进程名或标题关键词，每行一个；app: 开头只比对进程名）': 'Never look at these windows (process name or title keyword, one per line; app:Name matches the process only)',
   开会时保持安静: 'Stay quiet during meetings',
   '全屏看视频/玩游戏时躲起来': 'Hide during full-screen videos/games',
   '全屏玩游戏时也陪着你（打开后不会躲起来）': "Stay with you during full-screen games (she won't hide)",
@@ -285,7 +285,7 @@ const EN = {
   上一步: 'Back',
   下一步: 'Next',
   // pet
-  '和 Claude Ojousama 说点什么…（Enter 发送 · Esc 关闭）': 'Say something to Claude Ojousama… (Enter to send · Esc to close)',
+  '说点什么…（Enter 发送 · Esc 关闭）': 'Say something… (Enter to send · Esc to close)',
 }
 
 const ATTRS = ['placeholder', 'title', 'aria-label', 'alt']

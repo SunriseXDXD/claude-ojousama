@@ -466,6 +466,8 @@ function renderSettings() {
   if (snap.characterName) {
     $('#char-name').textContent = snap.characterName
     document.title = snap.characterName
+    $('#task-hint').textContent = T(`交给 ${snap.characterName} 在后台慢慢做，完成后会通知你。每个任务使用独立会话。`, `${snap.characterName} works on these in the background and lets you know when they're done. Each task has its own session.`)
+    $('#sd-analyze').textContent = T(`让${snap.characterMe === '我' ? '她' : snap.characterMe}查查为什么跌`, 'Ask her why it dropped')
   }
   if (snap.characterIcon && $('.avatar').src !== snap.characterIcon) $('.avatar').src = snap.characterIcon
   renderScreenCapabilities()

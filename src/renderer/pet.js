@@ -563,6 +563,7 @@ document.addEventListener('drop', (e) => {
 
 async function applyInit(data) {
   cfg = data
+  if (data.characterName) inputText.placeholder = T(`和 ${data.characterName} 说点什么…（Enter 发送 · Esc 关闭）`, `Say something to ${data.characterName}… (Enter to send · Esc to close)`)
   // Another character (another AI core) comes with other strips under the same names: loadSheets
   // swaps each one in as it loads, so she never blinks out.
   for (const name of Object.keys(sheets)) if (!cfg.images[name]) delete sheets[name]

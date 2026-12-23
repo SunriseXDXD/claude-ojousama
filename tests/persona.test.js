@@ -13,6 +13,14 @@ const ok =
   e.actions.length === 0 // chat replies (bare off): quoted JSON is just text
 console.log(JSON.stringify({ a: a.actions, b: b.actions, c: c.actions, d: d.actions, e: e.actions }))
 const assert = require('assert/strict')
+// She recognises herself in a screenshot by her own looks.
+for (const [id, own] of [['ojousama', '橙发'], ['dragon', '龙角'], ['whale', '鲸鱼']]) {
+  P.setCharacter(id)
+  const text = P.glancePrompt({ reason: 'periodic', app: 'a', title: 't' })
+  assert.ok(text.includes(own), id)
+  assert.equal(text.includes('橙发'), id === 'ojousama', id)
+}
+P.setCharacter('ojousama')
 // Reminder times: what people and models actually write; anything else is null, never "now".
 const NOW = new Date(2026, 11, 23, 10, 0)
 const at = (d, h = 9, m = 0) => new Date(2026, 11, d, h, m).getTime()
