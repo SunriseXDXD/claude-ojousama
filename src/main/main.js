@@ -143,6 +143,7 @@ const state = {
   dragging: null,
   dragTimer: null,
   inputOpen: false,
+  inputDraft: null, // { text, handler } left in the input box when it folded away
   sleeping: false,
   activity: null, // thinking | typing while a chat run is active
   chatRun: null,
@@ -260,7 +261,7 @@ function startHitTest() {
     const x = p.x - b.x
     const y = p.y - b.y
     const overSprite = !state.hidden && state.rects.some((r) => r.k === 's' && x >= r.x && x < r.x + r.w && y >= r.y && y < r.y + r.h)
-    const inside = !state.hidden && (!!state.dragging || state.inputOpen || state.rects.some((r) => x >= r.x && x < r.x + r.w && y >= r.y && y < r.y + r.h))
+    const inside = !state.hidden && (!!state.dragging || state.rects.some((r) => x >= r.x && x < r.x + r.w && y >= r.y && y < r.y + r.h))
     if (inside !== state.interactive) {
       state.interactive = inside
       petWin.setIgnoreMouseEvents(!inside, { forward: true })
@@ -3209,12 +3210,36 @@ async function onDrop({ files = [], text = '' }) {
 }
 
 /** Open the pet's input box. With onSubmit, the next line typed there goes to it instead of chat. */
+/** Without arguments it brings back what was left half-written, for whatever it was meant to answer. */
 function openInput(prefill = '', onSubmit = null) {
+  if (!prefill && !onSubmit && state.inputDraft) {
+    prefill = state.inputDraft.text
+    onSubmit = state.inputDraft.handler
+    state.inputDraft = null
+  }
   state.inputHandler = typeof onSubmit === 'function' ? onSubmit : null
   state.inputOpen = true
+  state.interactive = true // what the next line does; the hit-test poll undoes it once the mouse is elsewhere
   petWin.setIgnoreMouseEvents(false)
   petWin.focus()
   sendPet({ type: 'input', open: true, prefill })
+}
+
+/** The input box opened or folded away. Half a sentence is kept for the next time it opens (Esc sends no draft). */
+function inputState({ open = false, draft = '' } = {}) {
+  state.inputOpen = !!open
+  if (open) return
+  if (String(draft).trim()) state.inputDraft = { text: String(draft), handler: state.inputHandler }
+  state.inputHandler = null
+  state.interactive = !state.interactive // force a hit-test refresh
+}
+function submitInput(text) {
+  const h = state.inputHandler
+  state.inputHandler = null
+  const t = String(text || '').trim()
+  if (h) {
+    if (t) h(t)
+  } else handleInput(t)
 }
 
 function handleInput(text) {
@@ -3828,21 +3853,8 @@ function wireIpc() {
     endHeld()
     Menu.buildFromTemplate(menuTemplate()).popup({ window: petWin })
   })
-  ipcMain.on('pet:input-state', (_e, open) => {
-    state.inputOpen = !!open
-    if (!open) {
-      state.inputHandler = null // closed without answering
-      state.interactive = !state.interactive // force a hit-test refresh
-    }
-  })
-  ipcMain.on('pet:send', (_e, text) => {
-    const h = state.inputHandler
-    state.inputHandler = null
-    const t = String(text || '').trim()
-    if (h) {
-      if (t) h(t)
-    } else handleInput(t)
-  })
+  ipcMain.on('pet:input-state', (_e, s) => inputState(s || {}))
+  ipcMain.on('pet:send', (_e, text) => submitInput(text))
   ipcMain.on('pet:button', (_e, { id, value }) => {
     endHeld()
     const resolve = state.pendingSay.get(id)

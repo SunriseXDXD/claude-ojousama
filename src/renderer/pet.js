@@ -418,14 +418,15 @@ function openInput(prefill) {
     inputText.focus()
     inputText.setSelectionRange(inputText.value.length, inputText.value.length)
   }, 30)
-  pet.send('pet:input-state', true)
+  pet.send('pet:input-state', { open: true })
   lastKey = ''
 }
-function closeInput() {
+/** Fold it away; what was typed is kept for the next time unless it is thrown away (Esc). */
+function closeInput({ discard = false } = {}) {
   if (inputBox.classList.contains('hidden')) return
   inputBox.classList.add('hidden')
   inputText.blur()
-  pet.send('pet:input-state', false)
+  pet.send('pet:input-state', { open: false, draft: discard ? '' : inputText.value })
   lastKey = ''
 }
 function autoGrow() {
@@ -445,12 +446,18 @@ inputText.addEventListener('keydown', (e) => {
   if (e.key === 'Enter' && !e.shiftKey && !e.isComposing) {
     e.preventDefault()
     submitInput()
-  } else if (e.key === 'Escape') closeInput()
+  } else if (e.key === 'Escape' && !e.isComposing) closeInput({ discard: true })
 })
 $('input-send').addEventListener('click', submitInput)
-window.addEventListener('blur', () => {
-  if (!inputText.value.trim()) closeInput()
+// Losing the focus folds the box away, so half a sentence doesn't hold up reminders or cover what is below.
+// While an input method is choosing characters the text isn't final yet: decide when it is done.
+let composing = false
+inputText.addEventListener('compositionstart', () => (composing = true))
+inputText.addEventListener('compositionend', () => {
+  composing = false
+  setTimeout(() => !document.hasFocus() && closeInput(), 0)
 })
+window.addEventListener('blur', () => composing || closeInput())
 
 // ------------------------------------------------------------ pointer: drag / click / menu
 

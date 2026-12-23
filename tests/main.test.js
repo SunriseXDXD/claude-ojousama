@@ -25,6 +25,7 @@ class FakeWindow extends EventEmitter {
   setAlwaysOnTop() {}
   setVisibleOnAllWorkspaces() {}
   setIgnoreMouseEvents() {}
+  focus() {}
   loadFile() {}
 }
 class FakeRun extends EventEmitter {
@@ -69,7 +70,7 @@ vm.createContext(context)
 vm.runInContext(source + `
 globalThis.testMain = {
   startRun, snapshot, glance, setSettings, refreshScreenCapabilities, createPetWindow, togglePet,
-  chatTurn, swapChat, may, testAgent, finishOnboarding, artifactEvent, exportMemory, importMemory,
+  chatTurn, swapChat, may, openInput, inputState, submitInput, testAgent, finishOnboarding, artifactEvent, exportMemory, importMemory,
   setStore(s, g) { store = s; growth = g },
   setArtifacts(a) { artifacts = a },
   state, controller, currentBase, heldEmotion, holdEmotion, endHeld, reactionFor, runActions, say, hush, handleChatEvent, toBoard, replayMessage, replayActivity,
@@ -216,6 +217,36 @@ main.initialize(data, sense)
   assert.equal(bubbles.at(-1), long, 'turned off in settings: everything stays in the bubble')
   assert.equal(written.length, 2)
   data.settings.boardAuto = true
+  // Half a sentence in the input box: it folds away when she loses the focus and comes back as it was.
+  {
+    const cmds = [], send = lastWindow.webContents.send
+    lastWindow.webContents.send = (_ch, cmd) => cmds.push(cmd)
+    const answers = []
+    const answer = (t) => answers.push(t)
+    const st = main.state
+    main.openInput('', answer)
+    assert.equal(st.interactive, true, 'the click-through poll knows the window takes the mouse')
+    main.inputState({ open: false, draft: '写到一半' })
+    assert.equal(st.inputOpen, false, 'reminders are not held back')
+    assert.equal(st.inputHandler, null)
+    main.openInput()
+    assert.equal(cmds.at(-1).prefill, '写到一半')
+    assert.equal(st.inputHandler, answer, 'still the answer to the same question')
+    main.submitInput('写到一半，写完了')
+    main.inputState({ open: false, draft: '' })
+    assert.deepEqual(answers, ['写到一半，写完了'])
+    main.openInput()
+    assert.equal(cmds.at(-1).prefill, '', 'sent: nothing left over')
+    assert.equal(st.inputHandler, null)
+    main.inputState({ open: false, draft: '普通的半句' })
+    main.openInput('关于 a：')
+    assert.equal(cmds.at(-1).prefill, '关于 a：')
+    main.inputState({ open: false, draft: '' })
+    main.openInput()
+    assert.equal(cmds.at(-1).prefill, '普通的半句', 'another question in between does not eat it')
+    main.inputState({ open: false, draft: '' })
+    lastWindow.webContents.send = send
+  }
   // Streaming: one bubble for the whole answer. A new id per chunk replayed the pop-in animation, whose first frame is transparent.
   {
     const cmds = [], send = lastWindow.webContents.send
