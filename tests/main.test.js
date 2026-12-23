@@ -78,6 +78,8 @@ globalThis.testMain = {
   setArtifacts(a) { artifacts = a },
   state, controller, currentBase, heldEmotion, holdEmotion, endHeld, reactionFor, runActions, say, hush, handleChatEvent, toBoard, replayMessage, replayActivity,
   setBoard(b) { board = b },
+  holdBubble, bubbleTick, 
+  setPet(w, m) { petWin = w; motion = m }, setUpdater(u) { updater = u }, petSize,
   initialize(data, sense) {
     store = { get: k => data[k], set: (k,v) => data[k]=v, patch: (k,p) => data[k]={...data[k],...p} };
     screenSense = sense;
@@ -549,5 +551,57 @@ main.initialize(data, sense)
       clearTimeout(pc.timer)
     } finally { fs.rmSync(dir, { recursive: true, force: true }) }
   }
+  // ---- her window: a fake one that knows where it is and what it was told
+  const sent = []
+  const [petW, petH] = main.petSize()
+  const box = { x: 0, y: 0, width: petW, height: petH }
+  const pet = new FakeWindow({})
+  Object.assign(pet, {
+    getBounds: () => ({ ...box }), getPosition: () => [box.x, box.y], getSize: () => [box.width, box.height],
+    setBounds: (b) => Object.assign(box, b), webContents: { send: (_channel, cmd) => sent.push(cmd), on() {} },
+  })
+  const moves = []
+  const motion = { busy: false, stop() {}, setPos: (_w, x, y) => Object.assign(box, { x, y }), fall: () => { moves.push('fall'); return Promise.resolve() }, floorY: () => 900 - petH }
+  main.initialize(data, sense)
+  main.setPet(pet, motion)
+  const last = (type) => sent.filter((c) => c.type === type).pop()
+  const settled = async (p, ms) => Promise.race([p.then((v) => ({ v })), new Promise((r) => setTimeout(() => r('waiting'), ms))])
+
+  // ---- the mouse on a bubble stops its countdown; leaving gives it at least 3 more seconds
+  {
+    const asked = main.say('点哪个？', { ttl: 50, buttons: [{ id: 'yes', label: '好' }] })
+    const id = last('say').id
+    main.holdBubble({ id, on: true })
+    assert.equal(await settled(asked, 450), 'waiting', 'still there while the mouse is on it')
+    assert.equal(main.state.bubbleUntil, Infinity)
+    main.holdBubble({ id: 'another', on: false })
+    assert.equal(main.state.bubbleUntil, Infinity, 'only its own bubble counts')
+    const t = Date.now()
+    main.holdBubble({ id, on: false })
+    assert.deepEqual({ ...last('say-ttl') }, { type: 'say-ttl', id, ttl: 3000 }, 'the page hides it at the same time')
+    assert.equal(await asked, null)
+    assert.ok(Date.now() - t >= 2900, 'three more seconds')
+    // Too late: it is over in here, so the page is told to close what it still shows.
+    main.holdBubble({ id, on: true })
+    main.holdBubble({ id, on: false })
+    assert.equal(last('say-ttl').ttl, 1)
+    // The mouse left lying on her bubble while nobody is there doesn't silence her for good.
+    const away = main.say('有人吗？', { ttl: 5000 })
+    main.holdBubble({ id: last('say').id, on: true })
+    main.bubbleTick(5)
+    assert.equal(main.state.bubbleUntil, Infinity)
+    main.bubbleTick(130)
+    assert.ok(main.state.bubbleUntil < Infinity, 'nobody there: the countdown goes on')
+    main.hush()
+    await away
+    // A bubble without a countdown has nothing to stop.
+    main.say('等你', { sticky: true })
+    const n = sent.length
+    main.holdBubble({ id: last('say').id, on: true })
+    main.holdBubble({ id: last('say').id, on: false })
+    assert.equal(sent.length, n)
+    main.hush()
+  }
+
   console.log('PASS main Claude backend, manual-image, capability, held-feeling, blackboard, artifacts, per-core chat and desktop-mode integration')
 })().catch(error => { console.error(error); process.exitCode=1 })

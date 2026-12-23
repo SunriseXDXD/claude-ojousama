@@ -15,6 +15,7 @@ const SEND = [
   'pet:button',
   'pet:bubble-click',
   'pet:bubble-closed',
+  'pet:bubble-hold',
   'pet:drop',
   'note:resize',
   'note:close',

@@ -378,7 +378,18 @@ function showBubble({ id, text, buttons, ttl, live }) {
   }
   if (ttl > 0) bubbleTimer = setTimeout(hideBubble, ttl)
   lastKey = ''
+  // It came up under the mouse, or took over the bubble the mouse is on: no mouseenter for that.
+  if (ttl > 0 && bubble.matches(':hover')) holdBubble(true)
 }
+
+/** No countdown while the mouse is on the bubble; the main process says how long it stays afterwards ('say-ttl'). */
+function holdBubble(on) {
+  if (!currentBubbleId) return
+  if (on) clearTimeout(bubbleTimer)
+  pet.send('pet:bubble-hold', { id: currentBubbleId, on })
+}
+bubble.addEventListener('mouseenter', () => holdBubble(true))
+bubble.addEventListener('mouseleave', () => holdBubble(false))
 
 /** More of a reply that is still being written. A bubble you closed (or that was replaced) stays as it is. */
 function updateBubble({ id, text }) {
@@ -591,6 +602,11 @@ pet.on('pet:cmd', async (cmd) => {
   switch (cmd.type) {
     case 'init':
       await applyInit(cmd)
+      break
+    case 'say-ttl':
+      if (cmd.id !== currentBubbleId) break
+      clearTimeout(bubbleTimer)
+      bubbleTimer = setTimeout(hideBubble, cmd.ttl)
       break
     case 'anim': {
       const now = performance.now()

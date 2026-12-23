@@ -253,6 +253,7 @@ function resizePet() {
 
 // Click-through: poll the cursor and only accept mouse input over the sprite/bubble.
 function startHitTest() {
+  setInterval(() => bubbleTick(), 5000)
   if (!DESKTOP.floating) return
   setInterval(() => {
     if (!petWin || petWin.isDestroyed() || !petWin.isVisible()) return
@@ -526,8 +527,52 @@ function say(text, { ttl, buttons, sticky, board: onBoard } = {}) {
       resolve(v)
     }
     state.pendingSay.set(id, done)
-    if (life) setTimeout(() => state.pendingSay.has(id) && (state.pendingSay.delete(id), done(null)), life + 200)
+    state.bubbleClock = life ? { id, held: false } : null
+    if (life) countDown(state.bubbleClock, life)
   })
+}
+/** Let the bubble of `clock` run out in `ms` (a little after the page has hidden it). */
+function countDown(clock, ms) {
+  clock.held = false
+  state.bubbleUntil = clock.endsAt = Date.now() + ms
+  clearTimeout(clock.timer)
+  clock.timer = setTimeout(() => {
+    const done = state.pendingSay.get(clock.id)
+    state.pendingSay.delete(clock.id)
+    if (done) done(null)
+  }, ms + 200)
+}
+const HOLD_LEFT_MS = 3000
+/** The mouse is on the bubble (on) or has left it: no countdown under the mouse, then at least 3 more seconds. */
+function holdBubble({ id, on } = {}) {
+  const clock = state.bubbleClock
+  if (!state.pendingSay.has(id)) {
+    // Over already, but the page still shows it (its message came too late).
+    if (!on && id !== state.liveId) sendPet({ type: 'say-ttl', id, ttl: 1 })
+    return
+  }
+  if (!clock || clock.id !== id || clock.held === !!on) return
+  if (on) {
+    clearTimeout(clock.timer)
+    clock.held = true
+    clock.left = clock.endsAt - Date.now()
+    state.bubbleUntil = Infinity
+  } else {
+    const ttl = Math.max(HOLD_LEFT_MS, clock.left)
+    countDown(clock, ttl)
+    sendPet({ type: 'say-ttl', id, ttl })
+  }
+}
+/** Nobody is there, the mouse just lies on her bubble: the countdown goes on, or she would wait forever. */
+function bubbleTick(idle = idleSec()) {
+  const clock = state.bubbleClock
+  if (clock && clock.held && idle >= 120) holdBubble({ id: clock.id, on: false })
+}
+/** The user closed the bubble; whoever waits for it hears so when its time is up. */
+function bubbleClosed() {
+  const clock = state.bubbleClock
+  if (clock && clock.held) countDown(clock, Math.max(0, clock.left))
+  state.bubbleUntil = 0
 }
 const LIVE_MS = 80
 /**
@@ -3983,7 +4028,8 @@ function wireIpc() {
     hush()
   })
   ipcMain.on('pet:bubble-click', () => openPanel('chat'))
-  ipcMain.on('pet:bubble-closed', () => (state.bubbleUntil = 0))
+  ipcMain.on('pet:bubble-closed', () => bubbleClosed())
+  ipcMain.on('pet:bubble-hold', (_e, h) => holdBubble(h || {}))
   ipcMain.on('pet:drop', (_e, data) => {
     endHeld()
     onDrop(data || {})

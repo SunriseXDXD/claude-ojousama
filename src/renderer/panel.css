@@ -39,7 +39,7 @@ header {
 }
 #status {
   font-size: 11px;
-  color: #8a6a55;
+  color: #6b4f3d;
 }
 #status.busy {
   color: #d9622b;
@@ -142,8 +142,8 @@ main {
 }
 .msg time {
   display: block;
-  font-size: 10px;
-  color: #a08672;
+  font-size: 11px;
+  color: #6b4f3d;
   margin-top: 2px;
 }
 /* ▶ replay: she says that reply / activity again */
@@ -301,6 +301,7 @@ button.replay.busy {
   padding: 8px 10px;
   background: #fff3e4;
 }
+#task-text,
 .composer textarea {
   width: 100%;
   resize: none;
@@ -448,7 +449,7 @@ label.check {
   user-select: text;
 }
 .empty {
-  color: #a08672;
+  color: #6b4f3d;
   text-align: center;
   padding: 18px 0;
 }
