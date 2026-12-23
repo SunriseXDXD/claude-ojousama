@@ -1,0 +1,53 @@
+<!doctype html>
+<html lang="zh-CN">
+  <head>
+    <meta charset="utf-8" />
+    <meta http-equiv="Content-Security-Policy" content="default-src 'self' file:; img-src 'self' file: data:; style-src 'self' file: 'unsafe-inline'; script-src 'self' file:" />
+    <title>初次见面</title>
+    <link rel="stylesheet" href="welcome.css" />
+  </head>
+  <body>
+    <aside>
+      <div id="wave" role="img" aria-label="她在向你挥手"></div>
+      <b id="who"></b>
+    </aside>
+    <main>
+      <section class="card" data-step="0">
+        <h1>选谁来陪你</h1>
+        <p class="muted">每个人用的 AI 不同，性格也不同。以后随时能在设置里换。</p>
+        <div id="people" role="radiogroup" aria-label="选谁来陪你"></div>
+        <div class="row">
+          <button type="button" id="try">试着说句话</button>
+          <span id="try-state" class="muted" role="status" aria-live="polite"></span>
+        </div>
+      </section>
+      <section class="card" data-step="1" hidden>
+        <h1>看屏幕</h1>
+        <p>她看屏幕时，当前窗口的截图和识别出的文字会发给你选的 AI 服务。</p>
+        <div role="radiogroup" aria-label="看屏幕">
+          <label class="pick"><input type="radio" name="screen" value="auto" /><span><b>自动看</b><small>每小时最多 12 次，主动帮忙最多</small></span></label>
+          <label class="pick"><input type="radio" name="screen" value="ask" /><span><b>每次先问我</b><small>你点头了她才看</small></span></label>
+          <label class="pick"><input type="radio" name="screen" value="off" /><span><b>不看</b><small>只聊天、提醒和做你交代的事</small></span></label>
+        </div>
+        <label class="check"><input type="checkbox" id="clip" checked /><span>复制报错、代码或外文时，问我要不要帮忙</span></label>
+      </section>
+      <section class="card" data-step="2" hidden>
+        <h1>多主动</h1>
+        <div role="radiogroup" aria-label="多主动">
+          <label class="pick"><input type="radio" name="autonomy" value="quiet" /><span><b>安静</b><small>不主动看屏幕，只提醒</small></span></label>
+          <label class="pick"><input type="radio" name="autonomy" value="normal" checked /><span><b>适中</b><small>偶尔看看，有事才说</small></span></label>
+          <label class="pick"><input type="radio" name="autonomy" value="active" /><span><b>积极</b><small>常看看你在做什么，主动帮忙</small></span></label>
+        </div>
+        <label class="name">怎么称呼你<input id="name" maxlength="20" placeholder="可以不填" /></label>
+      </section>
+      <footer>
+        <span id="dots" aria-hidden="true"><i></i><i></i><i></i></span>
+        <span id="need" class="muted" role="status" aria-live="polite"></span>
+        <button type="button" id="back" hidden>上一步</button>
+        <button type="button" id="next" class="primary">下一步</button>
+      </footer>
+    </main>
+    <script src="i18n.js"></script>
+    <script src="welcome.js"></script>
+  </body>
+</html>

@@ -306,7 +306,7 @@ class Brain {
     const pet = this.pet
     const t = String(pet.settings().summaryTime || '')
     const m = t.match(/^(\d{1,2}):(\d{2})$/)
-    if (!m) return false
+    if (!m || !pet.settings().onboarded) return false // it calls the model
     const d = new Date()
     if (d.getHours() * 60 + d.getMinutes() < Number(m[1]) * 60 + Number(m[2])) return false
     if (pet.store.get('pet').lastSummaryDay === d.toDateString() || pet.isBusy()) return false

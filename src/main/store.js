@@ -35,6 +35,7 @@ const DEFAULTS = {
     nagMinutes: 5, // come back about an ignored alert after N minutes (0 = never)
     watchFolders: null, // null -> the Downloads folder
     // Rules for things she does on her own: auto | ask | off
+    onboarded: false, // the first-run questions are answered; until then she starts nothing by herself
     rules: { fileMove: 'ask', tidy: 'ask', open: 'auto', goals: 'auto', note: 'auto', screen: 'auto', research: 'auto', agenda: 'auto' },
     // Autonomy: quiet | normal | active
     autonomy: 'active',
@@ -123,6 +124,8 @@ class Store {
     // Settings of the old bridges that mean nothing now go; an unknown AI core falls back to Claude Code.
     for (const key of OBSOLETE_SETTINGS) delete this.data.settings[key]
     if (!BACKEND_IDS.includes(this.data.settings.backend)) this.data.settings.backend = 'claude'
+    // Someone who already used her before the first-run questions existed is not asked them.
+    if (Object.keys(data).length && !('onboarded' in (data.settings || {}))) this.data.settings.onboarded = true
     // Nested defaults: keep rules added in newer versions.
     this.data.settings.rules = { ...DEFAULT_RULES, ...(this.data.settings.rules || {}) }
     this.timer = null

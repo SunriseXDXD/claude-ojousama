@@ -32,7 +32,8 @@ class FakeRun extends EventEmitter {
     super()
     this.options = options
     runs.push(this)
-    queueMicrotask(() => this.emit('done', { ok: true, final: FakeRun.nextFinal || '已看到测试画面', sessionId: 'test-thread' }))
+    if (FakeRun.hang) return
+    queueMicrotask(() => this.emit('done', FakeRun.nextResult || { ok: true, final: FakeRun.nextFinal || '已看到测试画面', sessionId: 'test-thread' }))
   }
   kill() { this.killed = true }
 }
@@ -68,7 +69,7 @@ vm.createContext(context)
 vm.runInContext(source + `
 globalThis.testMain = {
   startRun, snapshot, glance, setSettings, refreshScreenCapabilities, createPetWindow, togglePet,
-  chatTurn, swapChat, artifactEvent, exportMemory, importMemory,
+  chatTurn, swapChat, may, testAgent, finishOnboarding, artifactEvent, exportMemory, importMemory,
   setStore(s, g) { store = s; growth = g },
   setArtifacts(a) { artifacts = a },
   state, controller, currentBase, heldEmotion, holdEmotion, endHeld, reactionFor, runActions, say, hush, handleChatEvent, toBoard, replayMessage, replayActivity,
@@ -126,6 +127,27 @@ main.initialize(data, sense)
   assert.equal(snap.backendPath, '/test/claude')
   assert.equal(snap.screenCapabilities, capabilities)
   assert.equal(await main.refreshScreenCapabilities(), capabilities)
+  // First meeting: nothing starts by itself until the screen question is answered.
+  {
+    assert.equal(main.may('talk'), false)
+    assert.deepEqual({ ...(await main.testAgent('claude')) }, { ok: true, error: '' })
+    assert.deepEqual([runs.at(-1).options.tools, runs.at(-1).options.persist, runs.at(-1).options.images.length], ['none', false, 0])
+    FakeRun.nextResult = { ok: false, error: 'Please run /login' }
+    assert.deepEqual({ ...(await main.testAgent('claude')) }, { ok: false, error: 'Please run /login' })
+    FakeRun.nextResult = null
+    FakeRun.hang = true
+    const slow = await main.testAgent('claude', 20)
+    FakeRun.hang = false
+    assert.equal(slow.ok, false)
+    assert.equal(runs.at(-1).killed, true, 'a silent CLI is stopped')
+    assert.equal((await main.testAgent('nobody')).ok, false)
+    assert.equal(main.finishOnboarding({ backend: 'claude', autonomy: 'normal' }).ok, false, 'the screen question has no default')
+    assert.equal(main.may('talk'), false)
+    assert.equal(main.finishOnboarding({ backend: 'claude', screen: 'ask', clipboardWatch: false, autonomy: 'normal', userName: ' 阿峰 ' }).ok, true)
+    const s = data.settings
+    assert.deepEqual([s.onboarded, s.rules.screen, s.clipboardWatch, s.autonomy, s.userName], [true, 'ask', false, 'normal', '阿峰'])
+    data.settings.userName = ''
+  }
   // Held feelings: a confession keeps her shy (as her base pose) until the user touches or answers her.
   const poses = []
   lastWindow.webContents.send = (_ch, cmd) => cmd && cmd.type === 'anim' && cmd.mode === 'base' && poses.push(cmd.name)

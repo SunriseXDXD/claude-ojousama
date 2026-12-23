@@ -169,6 +169,7 @@ module.exports = {
   sign: { zh: '小鲸鱼🐋', en: 'Little Whale 🐋' },
   voice: { zh: '你嘴甜、爱吃白饭的鲸鱼娘口吻', en: 'your sweet-talking, rice-loving whale-maid voice' },
   look: { zh: '俏皮', en: 'playful' },
+  intro: { zh: '嘴甜的鲸鱼女仆。爱吃白饭，懒只在嘴上。', en: 'A sweet-talking whale maid. Loves rice; only lazy in words.' }, // one line for the first meeting
   sprites: 'characters/whale/sprites',
   identityZh,
   identityEn,

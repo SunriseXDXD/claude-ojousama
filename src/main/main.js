@@ -605,7 +605,7 @@ function isBusy() {
 /** May she start this on her own right now? (etiquette.js has the rules) */
 function may(kind) {
   return mayInitiate(kind, {
-    onboarded: true,
+    onboarded: !!S().onboarded,
     proactive: S().proactive !== false,
     quietHours: inQuietHours(S()),
     focus: inFocus(),
@@ -2933,7 +2933,7 @@ function runStockScan({ manual = false } = {}) {
 
 /** Brain hook: three scans per US trading day (New York time); a slot missed while asleep runs on waking. */
 function stockTick(now = Date.now()) {
-  if (!stocks || S().stockAuto === false || state.stockScan) return
+  if (!stocks || !S().onboarded || S().stockAuto === false || state.stockScan) return
   const slot = stocks.dueSlot(now, stockTimes())
   if (!slot) return
   stocks.markSlot(slot.key)
@@ -3348,6 +3348,7 @@ function broadcast() {
 function menuTemplate() {
   const s = S()
   return [
+    ...(s.onboarded ? [] : [{ label: T('认识一下', 'Introductions'), click: openWelcome }]),
     { label: T('和我聊天', 'Chat with me'), click: () => openInput() },
     { label: T('打开面板', 'Open panel'), click: () => openPanel('chat') },
     { label: T('待办清单', 'To-do list'), click: () => openPanel('todos') },
@@ -3608,6 +3609,115 @@ async function endDrag(why = 'up') {
   }
 }
 
+// ---------------------------------------------------------------- first meeting
+
+let welcomeWin = null
+function openWelcome() {
+  if (welcomeWin && !welcomeWin.isDestroyed()) {
+    welcomeWin.show()
+    welcomeWin.focus()
+    return
+  }
+  store.patch('pet', { welcomeShown: true })
+  welcomeWin = new BrowserWindow({
+    width: 700,
+    height: 520,
+    minWidth: 560,
+    minHeight: 460,
+    title: T('初次见面', 'Nice to meet you'),
+    icon: path.join(ASSETS, 'icon.png'),
+    autoHideMenuBar: true,
+    backgroundColor: '#fff8ef',
+    webPreferences: { preload: path.join(__dirname, 'preload.js'), contextIsolation: true, nodeIntegration: false },
+  })
+  guardFrames(welcomeWin)
+  welcomeWin.loadFile(path.join(__dirname, '..', 'renderer', 'welcome.html'))
+  welcomeWin.on('closed', () => {
+    welcomeWin = null
+    if (!S().onboarded && !quitting) remindWelcome()
+  })
+}
+
+/** The greeting of a new install: the questions the first time, afterwards a bubble that leads to them. */
+function firstMeeting() {
+  if (store.get('pet').welcomeShown) return remindWelcome()
+  openWelcome()
+  return say(P.pick(P.LINES.hello), { ttl: 5000 })
+}
+async function remindWelcome() {
+  const c = await say(
+    T(`还没认识完呢。在那之前${P.me()}不会看你的屏幕，也不会自己去问 AI；聊天、待办和提醒照常能用。`, "We haven't finished introductions. Until then I won't look at your screen or ask the AI anything on my own; chat, to-dos and reminders work as usual."),
+    { ttl: 60000, buttons: [{ id: 'open', label: T('认识一下', 'Introductions') }, { id: 'later', label: T('以后再说', 'Later') }] },
+  )
+  if (c === 'open') openWelcome()
+}
+
+/** What the welcome window shows: the three of them, and whether the command line tool of each is there. */
+function onboardInfo() {
+  const people = Object.values(BACKENDS).map((b) => {
+    const c = P.CHARACTERS[b.character]
+    const own = path.join(ASSETS, 'characters', c.id)
+    const file = (...names) => names.find((f) => fs.existsSync(f))
+    const dir = path.dirname(file(path.join(own, 'sprites', 'manifest.json'), path.join(ASSETS, c.sprites, 'manifest.json'), path.join(ASSETS, 'sprites', 'manifest.json')))
+    const wave = JSON.parse(fs.readFileSync(path.join(dir, 'manifest.json'), 'utf8')).anims.wave
+    return {
+      id: b.id,
+      core: b.name,
+      name: T(c.name.zh, c.name.en),
+      intro: T(c.intro.zh, c.intro.en),
+      head: pathToFileURL(file(path.join(own, 'head.png'), path.join(ASSETS, 'head.png'))).href,
+      found: !!b.locate(S()),
+      wave: { url: pathToFileURL(path.join(dir, wave.file)).href, w: wave.w, h: wave.h, frames: wave.frames, fps: wave.fps || 4 },
+    }
+  })
+  return { people, backend: backend().id, userName: S().userName }
+}
+
+/** One short turn with an AI core, to see that it is installed and signed in. */
+async function testAgent(id, limitMs = 30000) {
+  const b = Object.hasOwn(BACKENDS, id) ? BACKENDS[id] : null
+  if (!b) return { ok: false, error: T('没有这个 AI 内核', 'No such AI core') }
+  let timer = null
+  try {
+    const located = b.locate(S())
+    if (!located) return { ok: false, error: b.missing() }
+    const run = b.make(S(), { prompt: T('打个招呼，一句话就好。', 'Say hello in one short sentence.'), sessionId: null, tools: 'none', images: [], persist: false, persona: P.personaPrompt(S()) }, located)
+    const late = new Promise((resolve) => {
+      timer = setTimeout(() => {
+        run.kill()
+        resolve({ ok: false, error: T(`${Math.round(limitMs / 1000)} 秒没有回应`, `No answer in ${Math.round(limitMs / 1000)} s`) })
+      }, limitMs)
+    })
+    const res = await Promise.race([runToEnd(run), late])
+    return { ok: !!res.ok, error: res.ok ? '' : short(String(res.error || T('出错了', 'Something went wrong')), 200) }
+  } catch (e) {
+    return { ok: false, error: short(e.message, 200) }
+  } finally {
+    clearTimeout(timer)
+  }
+}
+
+/** The answers from the welcome window. The screen question must have been answered: it has no default. */
+function finishOnboarding({ backend: id, screen: look, clipboardWatch, autonomy, userName } = {}) {
+  if (!['auto', 'ask', 'off'].includes(look)) return { ok: false, error: T('先选好她能不能看屏幕', 'First choose whether she may look at your screen') }
+  setSettings({
+    ...(Object.hasOwn(BACKENDS, id) ? { backend: id } : {}),
+    rules: { screen: look },
+    clipboardWatch: clipboardWatch !== false,
+    autonomy: autonomy || 'normal',
+    userName: String(userName || '').trim().slice(0, 20),
+    onboarded: true,
+  })
+  if (welcomeWin && !welcomeWin.isDestroyed()) welcomeWin.close()
+  once('wave', 2)
+  say(P.pick(P.LINES.hello), { ttl: 4000 })
+    // If something else took over the bubble (they started chatting right away), leave that alone.
+    .then((v) => v !== REPLACED && canInterrupt() && say(T('点我聊天，双击开面板，右键有菜单。', 'Click me to chat, double-click for the panel, right-click for the menu.'), { ttl: 9000 }))
+    .then((v) => v !== REPLACED && requestScreenPermission({ auto: true }))
+    .catch((e) => console.warn('[welcome]', e.message))
+  return { ok: true }
+}
+
 /** After the greeting, once: her save file was damaged, and what became of it. */
 async function tellRecovered() {
   const r = store.recovered
@@ -3630,9 +3740,13 @@ function wireIpc() {
     refreshBase()
     setTimeout(() => {
       once('wave', 2)
+      if (!S().onboarded) return firstMeeting().then(tellRecovered) // a lost save file starts here too
       say(ensureAgent() ? P.pick(P.LINES.hello) : T(`……找不到 ${backend().name}。先装好并登录，或者右键${P.me()} → 设置，填一下路径。`, `…Can't find ${backend().name}. Install it and log in first, or right-click me → Settings and fill in the path.`), { ttl: 5000 }).then(tellRecovered)
     }, 600)
   })
+  ipcMain.handle('onboard:init', () => onboardInfo())
+  ipcMain.handle('onboard:finish', (_e, answers) => finishOnboarding(answers || {}))
+  ipcMain.handle('agent:test', (_e, id) => testAgent(id))
   ipcMain.on('pet:rects', (_e, rects) => (state.rects = Array.isArray(rects) ? rects : []))
   ipcMain.on('pet:drag-start', () => {
     if (!DESKTOP.floating) return
@@ -4083,7 +4197,7 @@ if (!app.requestSingleInstanceLock()) {
     if (process.platform === 'win32') refreshScreenCapabilities().catch((e) => console.warn('[caps]', e.message))
     else await refreshScreenCapabilities()
     // macOS without screen recording: open the permission page once she has said hello.
-    setTimeout(() => requestScreenPermission({ auto: true }).catch((e) => console.warn('[screen permission]', e.message)), 8000)
+    setTimeout(() => S().onboarded && requestScreenPermission({ auto: true }).catch((e) => console.warn('[screen permission]', e.message)), 8000)
     agenda = new Agenda(controller)
     brain = new Brain(controller)
     brain.start()

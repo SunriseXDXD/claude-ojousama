@@ -30,6 +30,16 @@ function used(memory) {
     assert.equal(s.flush(), true)
     assert.equal(new Store(dir).recovered, null)
   }
+  // First-run questions: a new install gets them, someone who already used her doesn't.
+  {
+    assert.equal(new Store(newDir()).get('settings').onboarded, false)
+    const dir = newDir()
+    fs.mkdirSync(dir)
+    fs.writeFileSync(path.join(dir, 'pet-data.json'), JSON.stringify({ settings: { scale: 2 } }))
+    assert.equal(new Store(dir).get('settings').onboarded, true, 'data from before the questions existed')
+    fs.writeFileSync(path.join(dir, 'pet-data.json'), JSON.stringify({ settings: { onboarded: false } }))
+    assert.equal(new Store(dir).get('settings').onboarded, false, 'closed without answering: still open')
+  }
   // Cut off main file, backup there.
   {
     const dir = used('喜欢猫')
