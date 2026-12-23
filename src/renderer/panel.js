@@ -89,19 +89,52 @@ function renderChat() {
   box.innerHTML = ''
   if (!msgs.length) box.append(el('div', { class: 'empty' }, T('还没有聊天记录～在下面说点什么吧', 'No messages yet — say something below')))
   for (const m of msgs) {
-    const div = el('div', { class: 'msg ' + m.role, html: formatText(m.text) })
+    const div = el('div', { class: 'msg ' + m.role + (m.queued ? ' queued' : ''), html: formatText(m.text) })
     // Artifacts made in this reply: a chip each, opening it on the Artifacts page.
     for (const id of m.artifacts || []) {
       const a = (snap.artifacts || []).find((x) => x.id === id)
       div.append(el('button', { class: 'art-chip', type: 'button', disabled: a ? null : '', onclick: () => a && showTab('artifacts:' + id) }, a ? `🎨 ${a.title}` : T('🎨（已删除）', '🎨 (deleted)')))
     }
-    const time = el('time', {}, fmt(m.ts))
+    if (m.role === 'note') {
+      box.append(div)
+      continue
+    }
+    const time = el('time', {}, m.queued ? T('排队中，等她说完就轮到', 'Queued: next after this answer') : fmt(m.ts))
     if (m.role !== 'user') time.append(replayButton('chat:replay', m.ts, T('让她再说一遍', 'Have her say it again')))
     div.append(time)
     box.append(div)
   }
   box.scrollTop = atBottom ? box.scrollHeight : top
   shownChat = { key, backend: snap.backend, lastTs: msgs.length ? msgs[msgs.length - 1].ts : 0 }
+}
+
+/** Conversations put away with "new conversation": click one to go on with it. */
+function renderHistory() {
+  const open = $('#chat-history').getAttribute('aria-expanded') === 'true'
+  $('#history').hidden = !open
+  $('#messages').hidden = open
+  if (!open) return
+  const ul = $('#history-list')
+  ul.innerHTML = ''
+  const list = snap.chatArchive || []
+  if (!list.length) ul.append(el('li', { class: 'empty' }, T('还没有。点「新对话」后，之前的会收在这里。', 'Nothing yet. "New chat" puts the previous one here.')))
+  for (const a of list) {
+    ul.append(
+      el(
+        'li',
+        {},
+        el('button', { class: 'open', type: 'button', onclick: () => pet.invoke('chat:archive-open', a.id).then((ok) => ok && showHistory(false)) }, a.title),
+        el('span', { class: 'due' }, T(`${fmt(a.endedAt)} · ${a.count} 条`, `${fmt(a.endedAt)} · ${a.count} messages`)),
+        el('button', { type: 'button', title: T('删除', 'Delete'), 'aria-label': T('删除', 'Delete'), onclick: () => confirm(T(`删除「${a.title}」？删了找不回来。`, `Delete "${a.title}"? This can't be undone.`)) && pet.invoke('chat:archive-remove', a.id) }, '✕'),
+      ),
+    )
+  }
+}
+function showHistory(open) {
+  $('#chat-history').setAttribute('aria-expanded', String(open))
+  if (!open) shownChat = null // start at the end of whatever is on screen now
+  renderHistory()
+  if (!open) renderChat()
 }
 
 // ------------------------------------------------------------ artifacts
@@ -422,6 +455,7 @@ function render() {
   const MOOD = ['😢', '😟', '😐', '🙂', '😊', '😄', '🥰']
   $('#mood').textContent = `${MOOD[Math.max(0, Math.min(6, (snap.mood || 0) + 3))]} ❤ ${snap.affection || 0}`
   renderChat()
+  renderHistory()
   renderTodos()
   renderGoals()
   renderTasks()
@@ -451,6 +485,7 @@ function sendChat() {
   const t = $('#chat-input').value.trim()
   if (!t) return
   $('#chat-input').value = ''
+  showHistory(false)
   pet.invoke('chat:send', t)
 }
 $('#chat-send').addEventListener('click', sendChat)
@@ -463,8 +498,10 @@ $('#chat-input').addEventListener('keydown', (e) => {
 $('#chat-cancel').addEventListener('click', () => pet.invoke('chat:cancel'))
 $('#chat-new').addEventListener('click', () => {
   shownChat = null
+  showHistory(false)
   pet.invoke('chat:new')
 })
+$('#chat-history').addEventListener('click', () => showHistory($('#chat-history').getAttribute('aria-expanded') !== 'true'))
 
 $('#todo-form').addEventListener('submit', (e) => {
   e.preventDefault()

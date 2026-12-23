@@ -484,7 +484,7 @@ function showBoard() {
  * with the artifacts made in that reply. Not while she is answering (that would cut her off).
  */
 function replayMessage(ts) {
-  const m = (store.get('chat').messages || []).find((x) => x.ts === ts && x.role !== 'user')
+  const m = (store.get('chat').messages || []).find((x) => x.ts === ts && x.role !== 'user' && x.role !== 'note')
   if (!m || state.chatRun) return false
   const made = (m.artifacts || []).map((id) => artifacts && artifacts.get(id)).filter(Boolean)
   const text = String(m.text || '').trim()
@@ -1082,6 +1082,18 @@ function addChat(role, text, typed = false, extra = null) {
   if (chat.messages.length > 300) chat.messages.splice(0, chat.messages.length - 300)
   store.set('chat', chat)
   broadcast(['chat'])
+  return chat.messages.at(-1)
+}
+/** The message of a job whose turn has come: a queued one moves below the answers given since. */
+function takeTurn(job) {
+  const chat = store.get('chat')
+  const i = job.message ? chat.messages.indexOf(job.message) : -1
+  if (i < 0) return addChat('user', job.display || job.text, !!job.typed)
+  const [m] = chat.messages.splice(i, 1)
+  delete m.queued
+  chat.messages.push({ ...m, ts: Date.now() })
+  store.set('chat', chat)
+  broadcast(['chat'])
 }
 
 function setActivity(a) {
@@ -1157,8 +1169,10 @@ function handleChatEvent(evt) {
 }
 
 function chat(text, opts = {}) {
-  state.chatQueue.push({ text, ...opts })
+  const job = { text, ...opts }
+  state.chatQueue.push(job)
   if (state.pumping) {
+    job.message = addChat('user', job.display || text, !!job.typed, { queued: true }) // in the chat at once, not only when its turn comes
     if (state.chatRun) say(P.pick(P.LINES.busy), { ttl: 2500 })
   } else pumpChat()
 }
@@ -1176,7 +1190,7 @@ async function pumpChat() {
 
 async function chatTurn(job) {
   const started = Date.now()
-  addChat('user', job.display || job.text, !!job.typed)
+  takeTurn(job)
   state.chatRun = true
   state.activity = 'thinking'
   refreshBase()
@@ -1186,20 +1200,39 @@ async function chatTurn(job) {
   const turn = (state.turn = { id: uid('bd'), title: short(String(job.display || job.text).replace(/\s+/g, ' '), 22), text: '', diffs: [] })
   let res
   const seen = seenForChat(chatState.sessionId)
+  // No sign of life for a long time: say so once, with a way out.
+  const quietAfter = state.quietMs || 90000
+  const stillWaiting = async () => {
+    quiet = null
+    const c = await say(T(`还在等回话，已经 ${Math.round(quietAfter / 1000)} 秒了。`, `Still waiting for an answer (${Math.round(quietAfter / 1000)} s).`), {
+      sticky: true,
+      buttons: [{ id: 'wait', label: T('继续等', 'Keep waiting') }, { id: 'stop', label: T('停下', 'Stop') }],
+    })
+    if (c === 'stop' && state.turn === turn) stopCurrent()
+  }
+  let quiet = setTimeout(stillWaiting, quietAfter)
+  const listen = (evt) => {
+    if (quiet) {
+      clearTimeout(quiet)
+      quiet = setTimeout(stillWaiting, quietAfter)
+    }
+    handleChatEvent(evt)
+  }
   try {
     const prompt = contextFor(seen.text || null, job.text) + '\n\n' + job.text
     let run = startRun({ prompt, sessionId: chatState.sessionId, images: seen.images })
     state.chatRun = run
-    res = await runToEnd(run, handleChatEvent)
+    res = await runToEnd(run, listen)
     if (!res.ok && chatState.sessionId && staleSession(res.error) && !run.killed) {
       store.patch('chat', { sessionId: null })
       run = startRun({ prompt, sessionId: null, images: seen.images })
       state.chatRun = run
-      res = await runToEnd(run, handleChatEvent)
+      res = await runToEnd(run, listen)
     }
   } catch (e) {
     res = { ok: false, error: e.message }
   }
+  clearTimeout(quiet)
   chip(null)
   settleLive()
   if (epoch !== state.chatEpoch) {
@@ -1250,6 +1283,13 @@ async function chatTurn(job) {
     const has = (name) => actions.some((a) => a.action === name)
     if (job.postNote && has('todo.add') && !has('note.show') && rule('note') !== 'off') await postTodoNote({ quiet: true })
     if (ask) presentAsk(text, ask, (choice) => chat(choice, { postNote: job.postNote }))
+  } else if (res.cancelled) {
+    // The user pressed stop: nothing went wrong, and what she had said so far is kept.
+    const half = liveText(turn.text || P.extractActions(res.final || '').text).trim()
+    if (half) addChat('assistant', half + T('（没说完）', ' (unfinished)'))
+    addChat('note', T('已停下', 'Stopped'))
+    hush()
+    if (!state.chatQueue.length) say(T('好，停下了。', 'OK, stopped.'), { ttl: 2500 })
   } else {
     addChat('error', res.error || T('出错了', 'Something went wrong'))
     once('error', 2)
@@ -1271,17 +1311,54 @@ async function presentAsk(text, ask, onChoose) {
   onChoose(choice)
 }
 
-function cancelChat() {
-  state.chatQueue.length = 0
+/** Stop the answer being written; what is queued behind it still gets its turn. */
+function stopCurrent() {
   if (state.chatRun && state.chatRun.kill) state.chatRun.kill()
+}
+/** Stop everything (another core, a new conversation, quitting). Queued messages stay in the chat, unanswered. */
+function cancelChat() {
+  for (const job of state.chatQueue) if (job.message) delete job.message.queued
+  state.chatQueue.length = 0
+  stopCurrent()
+}
+
+// ---- conversations put away by "new conversation"; each core has her own
+const MAX_ARCHIVE = 30
+/** Put the conversation on screen away; returns its id (null when there was nothing to keep). */
+function archiveChat() {
+  const chat = store.get('chat')
+  const first = chat.messages.find((m) => m.role === 'user') || chat.messages.find((m) => m.role === 'assistant')
+  if (!first) return null
+  const id = uid('c')
+  const entry = { id, backend: backend().id, title: short(first.text.replace(/\s+/g, ' ').trim(), 30), endedAt: Date.now(), sessionId: chat.sessionId || null, messages: chat.messages }
+  store.set('chatArchive', [entry, ...store.get('chatArchive')].slice(0, MAX_ARCHIVE))
+  return id
+}
+const archiveList = () => store.get('chatArchive').filter((a) => a.backend === backend().id).map((a) => ({ id: a.id, title: a.title, endedAt: a.endedAt, count: a.messages.length }))
+/** Go on with an earlier conversation; the one on screen takes its place in the list. */
+function openArchive(id) {
+  const entry = store.get('chatArchive').find((a) => a.id === id && a.backend === backend().id)
+  if (!entry) return false
+  cancelChat()
+  state.chatEpoch++
+  removeArchive(id)
+  archiveChat()
+  store.set('chat', { sessionId: entry.sessionId, messages: entry.messages })
+  broadcast(['chat'])
+  return true
+}
+function removeArchive(id) {
+  store.set('chatArchive', store.get('chatArchive').filter((a) => a.id !== id))
+  broadcast(['chat'])
 }
 
 function newSession() {
   cancelChat()
   state.chatEpoch++
-  store.patch('chat', { sessionId: null, messages: [] })
+  const kept = archiveChat()
+  store.set('chat', { sessionId: null, messages: [] })
   broadcast(['chat'])
-  say(T(`……好吧，重新开始。之前的话${P.me()}就当没听过。`, "…Fine, a fresh start. I'll pretend I never heard any of that."), { ttl: 3000 })
+  say(T(`……好吧，重新开始。之前的话${P.me()}就当没听过。`, "…Fine, a fresh start. I'll pretend I never heard any of that."), kept ? { ttl: 10000, buttons: [{ id: 'undo', label: T('撤销', 'Undo') }] } : { ttl: 3000 }).then((c) => c === 'undo' && openArchive(kept))
 }
 
 async function remark() {
@@ -1289,7 +1366,8 @@ async function remark() {
   const pet = store.get('pet')
   const recent = store
     .get('chat')
-    .messages.slice(-4)
+    .messages.filter((m) => m.role !== 'note')
+    .slice(-4)
     .map((m) => T(`${m.role === 'user' ? '用户' : '我'}: ${short(m.text, 60)}`, `${m.role === 'user' ? 'User' : 'Me'}: ${short(m.text, 60)}`))
     .join('\n')
   const prompt =
@@ -3337,6 +3415,7 @@ function snapshot() {
     reminders: store.get('reminders'),
     tasks: store.get('tasks'),
     chat: store.get('chat'),
+    chatArchive: archiveList(),
     artifacts: artifacts ? artifacts.list().map((a) => ArtifactStore.meta(a, pathToFileURL(artifacts.pagePath(a.id)).href)) : [],
     goals: store.get('goals'),
     memories: store.get('memories'),
@@ -3401,7 +3480,7 @@ function menuTemplate() {
     { label: T('捣个蛋', 'Make mischief'), click: () => prank() },
     { type: 'separator' },
     { label: T('新对话', 'New conversation'), click: newSession },
-    { label: T('停止当前回答', 'Stop answering'), enabled: !!state.chatRun, click: cancelChat },
+    { label: T('停止当前回答', 'Stop answering'), enabled: !!state.chatRun, click: stopCurrent },
     {
       label: T('主动模式', 'Proactive mode'),
       type: 'checkbox',
@@ -3709,8 +3788,8 @@ async function testAgent(id, limitMs = 30000) {
     const run = b.make(S(), { prompt: T('打个招呼，一句话就好。', 'Say hello in one short sentence.'), sessionId: null, tools: 'none', images: [], persist: false, persona: P.personaPrompt(S()) }, located)
     const late = new Promise((resolve) => {
       timer = setTimeout(() => {
-        run.kill()
         resolve({ ok: false, error: T(`${Math.round(limitMs / 1000)} 秒没有回应`, `No answer in ${Math.round(limitMs / 1000)} s`) })
+        run.kill() // after the result, or "cancelled" would win
       }, limitMs)
     })
     const res = await Promise.race([runToEnd(run), late])
@@ -3874,7 +3953,9 @@ function wireIpc() {
   ipcMain.handle('panel:state', () => snapshot())
   ipcMain.handle('chat:send', (_e, text) => handleInput(text))
   ipcMain.handle('chat:new', () => newSession())
-  ipcMain.handle('chat:cancel', () => cancelChat())
+  ipcMain.handle('chat:cancel', () => stopCurrent())
+  ipcMain.handle('chat:archive-open', (_e, id) => openArchive(id))
+  ipcMain.handle('chat:archive-remove', (_e, id) => removeArchive(id))
   ipcMain.handle('todo:add', (_e, { text, due }) => addTodo(text, P.parseWhen(due)))
   ipcMain.handle('todo:update', (_e, { id, patch }) => updateTodo(id, patch))
   ipcMain.handle('todo:remove', (_e, id) => removeTodo(id))

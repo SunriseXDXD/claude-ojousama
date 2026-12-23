@@ -36,7 +36,10 @@ class FakeRun extends EventEmitter {
     if (FakeRun.hang) return
     queueMicrotask(() => this.emit('done', FakeRun.nextResult || { ok: true, final: FakeRun.nextFinal || '已看到测试画面', sessionId: 'test-thread' }))
   }
-  kill() { this.killed = true }
+  kill() {
+    this.killed = true
+    if (FakeRun.hang) this.emit('done', { ok: false, cancelled: true, final: '', sessionId: 'test-thread', error: '已取消' })
+  }
 }
 const electron = {
   pick: {},
@@ -70,7 +73,7 @@ vm.createContext(context)
 vm.runInContext(source + `
 globalThis.testMain = {
   startRun, snapshot, glance, setSettings, refreshScreenCapabilities, createPetWindow, togglePet,
-  chatTurn, swapChat, may, openInput, inputState, submitInput, testAgent, finishOnboarding, artifactEvent, exportMemory, importMemory,
+  chatTurn, chat, stopCurrent, newSession, openArchive, removeArchive, archiveList, swapChat, may, openInput, inputState, submitInput, testAgent, finishOnboarding, artifactEvent, exportMemory, importMemory,
   setStore(s, g) { store = s; growth = g },
   setArtifacts(a) { artifacts = a },
   state, controller, currentBase, heldEmotion, holdEmotion, endHeld, reactionFor, runActions, say, hush, handleChatEvent, toBoard, replayMessage, replayActivity,
@@ -334,6 +337,72 @@ main.initialize(data, sense)
   main.swapChat('claude', 'dsh')
   main.swapChat('dsh', 'claude')
   assert.equal(data.chats.dsh, undefined, 'an untouched chat leaves nothing behind')
+  // A message sent while she is busy is in the chat at once; stopping is not an error and the queue goes on.
+  {
+    const tick = () => new Promise((r) => setTimeout(r, 5))
+    const cmds = [], send = lastWindow.webContents.send
+    const from = () => data.chat.messages.map((m) => m.role + ':' + m.text + (m.queued ? '(queued)' : ''))
+    data.chat = { sessionId: null, messages: [] }
+    lastWindow.webContents.send = (_ch, cmd) => cmds.push(cmd)
+    FakeRun.hang = true
+    main.chat('第一条', { typed: true })
+    await tick()
+    main.chat('排队的', { typed: true })
+    assert.deepEqual(from(), ['user:第一条', 'user:排队的(queued)'])
+    const first = runs.at(-1)
+    first.emit('event', { type: 'text', text: '写到一' })
+    main.stopCurrent()
+    assert.equal(first.killed, true)
+    await tick()
+    assert.deepEqual(from(), ['user:第一条', 'assistant:写到一（没说完）', 'note:已停下', 'user:排队的'], 'the next one has its turn, once')
+    assert.ok(runs.at(-1) !== first && runs.at(-1).options.prompt.includes('排队的'))
+    main.stopCurrent()
+    await tick()
+    assert.equal(data.chat.messages.at(-1).role, 'note', 'stopped before the first word: only the note')
+    assert.equal(data.chat.messages.at(-2).text, '排队的')
+    assert.ok(!cmds.some((c) => c.type === 'anim' && c.name === 'error'), 'no error pose')
+    // Nothing heard for a long time: say so once, with a way out.
+    main.state.quietMs = 30
+    main.chat('没有回音', { typed: true })
+    await new Promise((r) => setTimeout(r, 90))
+    const asks = cmds.filter((c) => c.type === 'say' && c.buttons && c.buttons.some((b) => b.id === 'stop'))
+    assert.equal(asks.length, 1)
+    main.state.pendingSay.get(asks[0].id)('stop')
+    await tick()
+    assert.equal(data.chat.messages.at(-1).role, 'note')
+    main.state.quietMs = undefined
+    // A new conversation puts the old one away; it can be opened again or thrown away.
+    const old = from()
+    data.chat.sessionId = 'claude:s1'
+    main.newSession()
+    assert.equal(data.chat.messages.length, 0)
+    assert.equal(data.chatArchive.length, 1)
+    assert.deepEqual([data.chatArchive[0].backend, data.chatArchive[0].title, data.chatArchive[0].sessionId], ['claude', '第一条', 'claude:s1'])
+    assert.deepEqual({ ...main.archiveList()[0], id: '', endedAt: 0 }, { id: '', title: '第一条', endedAt: 0, count: old.length }, 'the panel gets no texts')
+    main.newSession()
+    assert.equal(data.chatArchive.length, 1, 'an empty chat is not kept')
+    data.chat.messages.push({ role: 'user', text: '后来的', ts: 5 })
+    assert.equal(main.openArchive(data.chatArchive[0].id), true)
+    assert.deepEqual(from(), old)
+    assert.equal(data.chat.sessionId, 'claude:s1')
+    assert.deepEqual([...data.chatArchive.map((a) => a.title)], ['后来的'], 'the one on screen takes its place')
+    main.swapChat('claude', 'codex')
+    data.settings.backend = 'codex'
+    assert.deepEqual([...main.archiveList()], [], 'each core has her own')
+    assert.equal(main.openArchive(data.chatArchive[0].id), false)
+    data.settings.backend = 'claude'
+    main.swapChat('codex', 'claude')
+    main.removeArchive(data.chatArchive[0].id)
+    assert.equal(data.chatArchive.length, 0)
+    for (let i = 0; i < 32; i++) {
+      data.chat.messages.push({ role: 'user', text: 'n' + i, ts: i })
+      main.newSession()
+    }
+    assert.deepEqual([data.chatArchive.length, data.chatArchive[0].title], [30, 'n31'])
+    FakeRun.hang = false
+    data.chatArchive = []
+    lastWindow.webContents.send = send
+  }
   // Artifacts in a reply: saved, linked from the chat message, pinned on the board; the reply text stays short.
   const { ArtifactStore } = localRequire('./artifacts')
   const artDir = fs.mkdtempSync(path.join(os.tmpdir(), 'ojousama-main-artifacts-'))

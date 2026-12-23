@@ -274,7 +274,7 @@ class DshRun extends EventEmitter {
     clearTimeout(this.killTimer)
     if (this.patchFile) fs.rm(this.patchFile, { force: true }, () => {})
     ok = !!ok && !this.killed
-    this.emit('done', { ok, final: this.final || this.texts[this.texts.length - 1] || '', sessionId: tagSession(this.sessionId), error: this.killed ? CANCELLED() : ok ? null : error || T('DeepSeek Harness 出错了', 'DeepSeek Harness ran into an error'), code })
+    this.emit('done', { ok, cancelled: this.killed, final: this.final || this.texts[this.texts.length - 1] || '', sessionId: tagSession(this.sessionId), error: this.killed ? CANCELLED() : ok ? null : error || T('DeepSeek Harness 出错了', 'DeepSeek Harness ran into an error'), code })
   }
 }
 

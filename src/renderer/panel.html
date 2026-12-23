@@ -29,12 +29,17 @@
     <main>
       <section id="tab-chat" class="tab active">
         <div id="messages"></div>
+        <div id="history" hidden>
+          <h3>以前的对话</h3>
+          <ul id="history-list" class="list"></ul>
+        </div>
         <div class="composer">
           <textarea id="chat-input" rows="2" placeholder="Enter 发送 · Shift+Enter 换行 · /task 后台任务 · /todo 记待办"></textarea>
           <div class="row">
             <button id="chat-send" class="primary">发送</button>
             <button id="chat-cancel">停止</button>
             <button id="chat-new">新对话</button>
+            <button id="chat-history" aria-expanded="false">历史</button>
           </div>
         </div>
       </section>

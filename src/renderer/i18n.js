@@ -16,6 +16,8 @@ const EN = {
   成长: 'Growth',
   设置: 'Settings',
   作品: 'Artifacts',
+  历史: 'History',
+  以前的对话: 'Earlier conversations',
   // artifacts
   黑板: 'Board',
   浏览器: 'Browser',

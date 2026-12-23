@@ -324,7 +324,7 @@ class ClaudeRun extends EventEmitter {
     this.done = true
     clearTimeout(this.killTimer)
     ok = !!ok && !this.killed
-    this.emit('done', { ok, final: this.final || this.lastText, sessionId: tagSession(this.sessionId), error: this.killed ? T('已取消', 'Cancelled') : ok ? null : error || T('Claude Code 出错了', 'Claude Code ran into an error'), code })
+    this.emit('done', { ok, cancelled: this.killed, final: this.final || this.lastText, sessionId: tagSession(this.sessionId), error: this.killed ? T('已取消', 'Cancelled') : ok ? null : error || T('Claude Code 出错了', 'Claude Code ran into an error'), code })
   }
 }
 

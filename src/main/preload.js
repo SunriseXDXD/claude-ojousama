@@ -32,6 +32,8 @@ const INVOKE = [
   'chat:send',
   'chat:new',
   'chat:cancel',
+  'chat:archive-open',
+  'chat:archive-remove',
   'todo:add',
   'todo:update',
   'todo:remove',

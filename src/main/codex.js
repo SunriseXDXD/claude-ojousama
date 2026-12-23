@@ -421,7 +421,7 @@ class CodexRun extends EventEmitter {
       this.exitTimer.unref()
       this.child.once('close', () => clearTimeout(this.exitTimer))
     }
-    this.emit('done', { ok: ok && !this.killed, final: this.final, sessionId: tagSession(this.sessionId), error: this.killed ? CANCELLED() : ok ? null : error || T('Codex 出错了', 'Codex ran into an error'), code })
+    this.emit('done', { ok: ok && !this.killed, cancelled: this.killed, final: this.final, sessionId: tagSession(this.sessionId), error: this.killed ? CANCELLED() : ok ? null : error || T('Codex 出错了', 'Codex ran into an error'), code })
   }
 }
 

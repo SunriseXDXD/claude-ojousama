@@ -141,7 +141,7 @@ class Agenda {
       .map((a) => `- ${fmtTime(a.ts)} ${a.icon} ${clip(a.text, 120)}`)
     const recent = pet.store
       .get('chat')
-      .messages.filter((m) => m.ts > since && m.role !== 'error')
+      .messages.filter((m) => m.ts > since && m.role !== 'error' && m.role !== 'note')
       .slice(-20)
     // Only what the user typed themself may teach her about the user; the rest is context.
     const said = recent.filter((m) => m.role === 'user' && m.typed).map((m) => `- ${clip(m.text, 160)}`)
