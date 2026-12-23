@@ -78,7 +78,7 @@ globalThis.testMain = {
   setArtifacts(a) { artifacts = a },
   state, controller, currentBase, heldEmotion, holdEmotion, endHeld, reactionFor, runActions, say, hush, handleChatEvent, toBoard, replayMessage, replayActivity,
   setBoard(b) { board = b },
-  holdBubble, bubbleTick, 
+  holdBubble, bubbleTick, startPomodoro, stopPomodoro, pomoTick, onDisplayChange, refreshBase,
   setPet(w, m) { petWin = w; motion = m }, setUpdater(u) { updater = u }, petSize,
   initialize(data, sense) {
     store = { get: k => data[k], set: (k,v) => data[k]=v, patch: (k,p) => data[k]={...data[k],...p} };
@@ -603,5 +603,55 @@ main.initialize(data, sense)
     main.hush()
   }
 
+  // ---- another round is as long as the last one
+  {
+    main.startPomodoro(50)
+    main.state.pomodoro.endsAt = 0
+    await main.pomoTick()
+    assert.equal(main.state.pomodoro.phase, 'break')
+    main.state.pomodoro.endsAt = 0
+    const over = main.pomoTick()
+    const id = last('say').id
+    main.state.pendingSay.get(id)('again')
+    main.state.pendingSay.delete(id)
+    await over
+    assert.deepEqual([main.state.pomodoro.phase, main.state.pomodoro.minutes], ['focus', 50])
+    main.stopPomodoro(true)
+    main.hush()
+  }
+
+  // ---- she types while the update runs, whatever she felt before
+  {
+    main.setUpdater({ updating: true })
+    assert.equal(main.currentBase(), 'typing')
+    main.setUpdater({ updating: false })
+    assert.notEqual(main.currentBase(), 'typing')
+  }
+
+  // ---- the screens change
+  {
+    const before = data.settings.gravity
+    const area = electron.screen.getDisplayNearestPoint
+    data.settings.gravity = false
+    Object.assign(box, { x: 500, y: 100, width: petW, height: petH })
+    main.onDisplayChange()
+    assert.deepEqual([box.x, box.y, moves.length], [500, 100, 0], 'no gravity: she stays where she was put')
+    // The screen she was on is gone: back onto the nearest one.
+    Object.assign(box, { x: 2600, y: 1500 })
+    main.onDisplayChange()
+    assert.ok(box.x + petW / 2 <= 1600 && box.y + petH <= 900, JSON.stringify(box))
+    assert.equal(data.pet.x, box.x, 'and that is where she is next time')
+    assert.equal(moves.length, 0)
+    data.settings.gravity = true
+    Object.assign(box, { x: 500, y: 100 })
+    main.onDisplayChange()
+    assert.equal(moves.length, 1)
+    main.state.dragging = { x: 0 }
+    main.onDisplayChange()
+    assert.equal(moves.length, 1, 'not out of your hand')
+    main.state.dragging = null
+    data.settings.gravity = before
+    electron.screen.getDisplayNearestPoint = area
+  }
   console.log('PASS main Claude backend, manual-image, capability, held-feeling, blackboard, artifacts, per-core chat and desktop-mode integration')
 })().catch(error => { console.error(error); process.exitCode=1 })

@@ -281,6 +281,7 @@ function startHitTest() {
 
 function currentBase() {
   if (state.sleeping) return state.sleeping === 'nap' && MANIFEST.nap ? 'nap' : 'sleep'
+  if (updater && updater.updating) return 'typing'
   const feeling = heldEmotion()
   // While she works on an answer a held feeling stays on her face; tools (typing, searching) show instead.
   if (state.chatRun && (!feeling || (state.activity && state.activity !== 'thinking'))) return state.activity || 'thinking'
@@ -681,6 +682,28 @@ function userPresent() {
 function position() {
   const [x, y] = petWin.getPosition()
   return { x, y, arr: [x, y] }
+}
+/** Put her back on the nearest screen when she isn't on any (the screen she stood on was unplugged or shrank). */
+function ensureOnScreen() {
+  const [w, h] = petSize()
+  const [x, y] = petWin.getPosition()
+  // Her window reaches far above her (room for the bubble): where she herself stands is what counts.
+  const wa = screen.getDisplayNearestPoint({ x: Math.round(x + w / 2), y: Math.round(y + (BUBBLE_H + h) / 2) }).workArea
+  const nx = Math.round(Math.max(wa.x - w / 2 + 40, Math.min(wa.x + wa.width - w / 2 - 40, x)))
+  const ny = Math.round(Math.max(wa.y - BUBBLE_H, Math.min(wa.y + wa.height - h, y)))
+  if (nx === x && ny === y) return
+  motion.stop()
+  motion.setPos(petWin, nx, ny)
+  savePosition()
+}
+/** Resolution, scaling or the set of screens changed. */
+function onDisplayChange() {
+  if (!petWin || petWin.isDestroyed()) return
+  resizePet() // back to her size, redrawn at the new density
+  if (!motion || state.dragging || state.transit > 0) return // the drop/landing settles it
+  if (state.perch) return void unperch('fall') // her seat's coordinates are stale now
+  ensureOnScreen()
+  if (S().gravity) motion.fall()
 }
 function savePosition() {
   if (!petWin) return
@@ -1682,7 +1705,9 @@ function failureText(failed, bad = []) {
 
 let pomoTimer = null
 function startPomodoro(minutes = 25, phase = 'focus') {
-  state.pomodoro = { phase, minutes, endsAt: Date.now() + minutes * 60000 }
+  // A break remembers how long the focus before it was, for "another round".
+  const focusMinutes = phase === 'focus' ? minutes : (state.pomodoro && state.pomodoro.focusMinutes) || 25
+  state.pomodoro = { phase, minutes, focusMinutes, endsAt: Date.now() + minutes * 60000 }
   clearInterval(pomoTimer)
   pomoTimer = setInterval(pomoTick, 1000)
   pomoTick()
@@ -1726,7 +1751,7 @@ async function pomoTick() {
         { id: 'no', label: T('先不了', 'Not now') },
       ],
     })
-    if (c === 'again') startPomodoro(p.minutes === 5 ? 25 : 25)
+    if (c === 'again') startPomodoro(p.focusMinutes)
   }
 }
 
@@ -3191,6 +3216,7 @@ async function applySourceUpdate() {
   broadcast()
   try {
     const r = await updater.apply((step) => {
+      refreshBase() // typing, now that the update runs
       say(steps[step], { sticky: true })
       broadcast()
     })
@@ -4381,13 +4407,7 @@ if (!app.requestSingleInstanceLock()) {
     brain = new Brain(controller)
     brain.start()
     if (!DESKTOP.floating) openPanel('chat')
-    screen.on('display-metrics-changed', () => {
-      // Resolution or scaling changed: put her window back to her size and redraw her at the new density.
-      if (petWin && !petWin.isDestroyed()) resizePet()
-      if (!motion || !petWin || state.dragging || state.transit > 0) return // the drop/landing settles it
-      if (state.perch) unperch('fall') // her seat's coordinates are stale now
-      else motion.fall()
-    })
+    for (const ev of ['display-metrics-changed', 'display-removed']) screen.on(ev, onDisplayChange)
     for (const ev of ['suspend', 'lock-screen']) powerMonitor.on(ev, () => endDrag(ev))
     powerMonitor.on('resume', () => say(T(`${P.me()}醒了。`, "I'm awake."), { ttl: 2500 }))
     if (process.env.CLAUDE_PET_DEBUG) {
