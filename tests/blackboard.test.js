@@ -91,22 +91,25 @@ class FakeWindow extends EventEmitter {
   showInactive() { this.shown = true }
   hide() { this.shown = false }
   setBounds(b) { this.bounds = b }
+  getBounds() { return this.bounds }
   destroy() { this.destroyed = true }
 }
 const wa = { x: 0, y: 0, width: 1600, height: 900 }
-const electron = { BrowserWindow: FakeWindow, screen: { getDisplayNearestPoint: () => ({ workArea: wa }) } }
+const electron = { BrowserWindow: FakeWindow, screen: { getDisplayNearestPoint: () => ({ workArea: wa }), getCursorScreenPoint: () => cursor } }
+let cursor = { x: 5, y: 5 }
+let idle = 0
 let anchor = { x: 1200, y: 500, width: 300, height: 400 }
 let hideSeconds = 120
 const sleep = (ms) => new Promise((r) => setTimeout(r, ms))
 
 ;(async () => {
-  const board = new B.Blackboard({ electron, preload: 'p', html: 'h', anchor: () => anchor, hideSeconds: () => hideSeconds, floating: true })
+  const board = new B.Blackboard({ electron, preload: 'p', html: 'h', anchor: () => anchor, hideSeconds: () => hideSeconds, idleSec: () => idle, floating: true })
   assert.equal(board.show(), false, 'nothing written: stays hidden')
   assert.equal(board.win, null)
   assert.equal(board.write({ id: 'a', title: 'A', items: [{ type: 'text', text: 'long' }], live: true }), true, 'pulled out for the first writing')
   await sleep(5)
   assert.ok(board.win.shown && board.visible)
-  assert.equal(board.win.options.x + board.win.options.width, 1200 + 44, 'to her left, against her window')
+  assert.equal(board.win.options.x + board.win.options.width, 1200 + 10, 'to her left, against her window')
   assert.equal(board.win.options.y + board.win.options.height, 900 - 8, 'standing on the same ground')
   assert.equal(board.side, 'left')
   assert.equal(board.write({ id: 'a', title: 'A', items: [{ type: 'text', text: 'longer' }], live: true }), false, 'same board keeps being written on')
@@ -128,6 +131,15 @@ const sleep = (ms) => new Promise((r) => setTimeout(r, ms))
   board.tick(Date.now() + 10 * 60000)
   assert.equal(board.visible, true, '0 = never put away by itself')
   hideSeconds = 120
+  // The mouse is on it: a game in its own frame gets the mouse events, the board's page doesn't.
+  cursor = { x: board.win.bounds.x + 50, y: board.win.bounds.y + 50 }
+  board.tick(Date.now() + 10 * 60000)
+  assert.equal(board.visible, true, 'somebody is playing on it')
+  idle = 700
+  assert.equal(board.watched(), false, 'the mouse was left there and the user is gone')
+  idle = 0
+  cursor = { x: 5, y: 5 }
+  assert.equal(board.watched(), false)
   board.touch()
   board.tick(Date.now() + 119000)
   assert.equal(board.visible, true)
@@ -137,10 +149,18 @@ const sleep = (ms) => new Promise((r) => setTimeout(r, ms))
   await sleep(260)
   assert.equal(board.win.shown, false)
   // history and placement
+  board.write({ id: 'a', live: false })
+  cursor = { x: board.win.bounds.x + 50, y: board.win.bounds.y + 50 }
+  idle = 700
+  board.tick(Date.now() + 10 * 60000)
+  assert.equal(board.visible, false, 'nobody at the computer: put away even with the mouse on it')
+  idle = 0
+  cursor = { x: 5, y: 5 }
+  await sleep(260)
   anchor = { x: 100, y: 500, width: 300, height: 400 }
   assert.equal(board.write({ id: 'b', title: 'B', items: [{ type: 'diff', file: '/f', hunks: [], add: 1, del: 0 }] }), true)
   assert.equal(board.side, 'right', 'no room on the left: opens on her right')
-  assert.equal(board.win.bounds.x, 100 + 300 - 44)
+  assert.equal(board.win.bounds.x, 100 + 300 - 10)
   assert.deepEqual([board.state().index, board.state().total], [1, 2])
   board.nav(-1)
   assert.equal(board.current().id, 'a')
@@ -160,7 +180,7 @@ const sleep = (ms) => new Promise((r) => setTimeout(r, ms))
   anchor = { x: 435, y: 62, width: 305, height: 388 }
   assert.equal(board.write({ id: 'small', title: 'S', items: [] }), true)
   assert.equal(board.side, 'left')
-  assert.equal(board.win.bounds.x + board.win.bounds.width, 435 + 44)
+  assert.equal(board.win.bounds.x + board.win.bounds.width, 435 + 10)
   assert.ok(board.win.bounds.width >= 320 && board.win.bounds.x >= 4 && board.win.bounds.height <= 450 - 24)
   let prevented = false
   board.win.emit('close', { preventDefault: () => (prevented = true) })

@@ -170,10 +170,11 @@ class Blackboard {
    * @param {string} o.html
    * @param {() => object|null} o.anchor       the pet window's bounds (the board opens beside her)
    * @param {() => number} o.hideSeconds       put away after this long without attention (0 = never)
+   * @param {() => number} [o.idleSec]         seconds since the last keyboard/mouse input
    * @param {boolean} o.floating               frameless + transparent (false on desktops without positioning)
    */
   constructor(o) {
-    this.o = o
+    this.o = { idleSec: () => 0, ...o }
     this.win = null
     this.entries = [] // { id, title, items: [{type:'text',text} | {type:'diff',...patch} | {type:'artifact',...meta}], live, at }
     this.index = -1
@@ -227,7 +228,7 @@ class Blackboard {
     const h = Math.min(470, wa.height - 24)
     // Beside her, overlapping the empty margin of her window: on the left when it fits there, else on
     // the roomier side, narrowed to the room there is (never covering her unless the screen is tiny).
-    const gap = 44
+    const gap = 10
     const want = Math.min(560, wa.width - 24)
     const roomLeft = b.x + gap - (wa.x + 4)
     const roomRight = wa.x + wa.width - 4 - (b.x + b.width - gap)
@@ -317,11 +318,23 @@ class Blackboard {
     this.lastActive = Date.now()
   }
 
+  /**
+   * The mouse is on the board and the user is at the computer. Asked here because an artifact runs in its own
+   * frame: the board's page sees none of the mouse events while a game is being played.
+   */
+  watched() {
+    if (!this.visible || !this.win || this.win.isDestroyed()) return false
+    const p = this.o.electron.screen.getCursorScreenPoint()
+    const b = this.win.getBounds()
+    return p.x >= b.x && p.x < b.x + b.width && p.y >= b.y && p.y < b.y + b.height && this.o.idleSec() < 600
+  }
+
   /** Put away when nobody has looked at it for a while (hovering, scrolling and new writing count). */
   tick(now = Date.now()) {
     const secs = Number(this.o.hideSeconds()) || 0
     const e = this.current()
     if (!this.visible || this.pinned || !secs || (e && e.live)) return
+    if (this.watched()) return this.touch()
     if (now - this.lastActive > secs * 1000) this.hide()
   }
 

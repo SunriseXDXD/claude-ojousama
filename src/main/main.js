@@ -4193,6 +4193,7 @@ if (!app.requestSingleInstanceLock()) {
       html: path.join(__dirname, '..', 'renderer', 'board.html'),
       anchor: () => (petWin && !petWin.isDestroyed() ? petWin.getBounds() : null),
       hideSeconds: () => (S().boardHideSeconds == null ? 120 : S().boardHideSeconds),
+      idleSec,
       floating: DESKTOP.floating,
       prepare: guardFrames,
     })
