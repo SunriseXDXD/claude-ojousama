@@ -1,5 +1,6 @@
 'use strict'
-// Tiny JSON-file store with debounced atomic writes. One file per app.
+// Tiny JSON-file store with debounced atomic writes. One file per app, plus pet-data.bak.json (an earlier good
+// version). A damaged file is kept as pet-data.corrupt-<time>.json and the backup is used instead.
 const fs = require('fs')
 const path = require('path')
 const { T } = require('./i18n')
@@ -86,14 +87,34 @@ const DEFAULT_RULES = DEFAULTS.settings.rules
 const OBSOLETE_SETTINGS = ['codexGlanceModel', 'codexGlanceEffort', 'provider', 'model', 'reasoningEffort', 'sourceProfile', 'dshWebUrl', 'loadAgentsMd', 'loadSkills', 'glanceModel', 'glanceEffort']
 const BACKEND_IDS = ['claude', 'codex', 'dsh']
 
+const BACKUP_AGE_MS = 10 * 60000
+
+/** Wait without giving up the thread: only for a file that is locked for a moment at startup or on quit. */
+function sleepSync(ms) {
+  try {
+    Atomics.wait(new Int32Array(new SharedArrayBuffer(4)), 0, 0, ms)
+  } catch {}
+}
+function stamp(d = new Date()) {
+  const p = (n) => String(n).padStart(2, '0')
+  return `${d.getFullYear()}${p(d.getMonth() + 1)}${p(d.getDate())}-${p(d.getHours())}${p(d.getMinutes())}${p(d.getSeconds())}`
+}
+
 class Store {
-  constructor(dir) {
+  constructor(dir, { fs: io = fs, retryMs = [1000, 5000, 30000] } = {}) {
+    this.fs = io
+    this.retryMs = retryMs
     this.file = path.join(dir, 'pet-data.json')
-    fs.mkdirSync(dir, { recursive: true })
-    let data = {}
-    try {
-      data = JSON.parse(fs.readFileSync(this.file, 'utf8'))
-    } catch {}
+    this.backup = path.join(dir, 'pet-data.bak.json')
+    /** null, or what happened to a damaged data file: { corrupt: path of the kept file, from: 'backup' | 'none' } */
+    this.recovered = null
+    /** Called once per run of failed writes. */
+    this.onError = () => {}
+    this.failures = 0
+    this.mainGood = false // the file on disk is known to be whole: only then may it replace the backup
+    this.keepFirst = false // a damaged or unreadable file that has not been copied aside yet
+    io.mkdirSync(dir, { recursive: true })
+    const data = this.load()
     this.data = {}
     for (const [k, v] of Object.entries(DEFAULTS)) {
       if (Array.isArray(v)) this.data[k] = Array.isArray(data[k]) ? data[k] : []
@@ -105,6 +126,57 @@ class Store {
     // Nested defaults: keep rules added in newer versions.
     this.data.settings.rules = { ...DEFAULT_RULES, ...(this.data.settings.rules || {}) }
     this.timer = null
+  }
+
+  /** The data on disk; from the backup when the main file is damaged or can't be read. */
+  load() {
+    let main = this.read(this.file)
+    for (let i = 0; main.locked && i < 3; i++) {
+      sleepSync(100)
+      main = this.read(this.file)
+    }
+    if (main.data || main.missing) {
+      this.mainGood = !!main.data
+      return main.data || {}
+    }
+    const backup = this.read(this.backup)
+    this.recovered = { corrupt: this.corruptName(), from: backup.data ? 'backup' : 'none' }
+    this.keepFirst = true
+    this.keepCorrupt()
+    return backup.data || {}
+  }
+
+  read(file) {
+    let text
+    try {
+      text = this.fs.readFileSync(file, 'utf8')
+    } catch (e) {
+      return e.code === 'ENOENT' ? { missing: true } : { locked: true }
+    }
+    try {
+      const data = JSON.parse(text)
+      if (data && typeof data === 'object' && !Array.isArray(data)) return { data }
+    } catch {}
+    return {}
+  }
+
+  corruptName() {
+    const base = path.join(path.dirname(this.file), `pet-data.corrupt-${stamp()}`)
+    for (let i = 0; ; i++) {
+      const to = `${base}${i ? '-' + i : ''}.json`
+      if (!this.fs.existsSync(to)) return to
+    }
+  }
+
+  /** Copy the damaged file aside. Until that has worked it is never written over. */
+  keepCorrupt() {
+    try {
+      this.fs.copyFileSync(this.file, this.recovered.corrupt)
+      this.keepFirst = false
+    } catch (e) {
+      console.warn('[store] could not keep the damaged file yet:', e.message)
+    }
+    return !this.keepFirst
   }
 
   get(key) {
@@ -127,11 +199,65 @@ class Store {
     this.timer = setTimeout(() => this.flush(), 300)
   }
 
+  /** Write now. Never throws: false means it did not reach the disk and will be tried again. */
   flush() {
     clearTimeout(this.timer)
-    const tmp = this.file + '.tmp'
-    fs.writeFileSync(tmp, JSON.stringify(this.data, null, 2), 'utf8')
-    fs.renameSync(tmp, this.file)
+    try {
+      if (this.keepFirst && !this.keepCorrupt()) throw Object.assign(new Error('the damaged data file is still locked'), { code: 'EBUSY' })
+      this.write(this.file + '.tmp', JSON.stringify(this.data, null, 2))
+      this.refreshBackup()
+      this.fs.renameSync(this.file + '.tmp', this.file)
+      this.mainGood = true
+      this.failures = 0
+      return true
+    } catch (e) {
+      const wait = this.retryMs[Math.min(this.failures, this.retryMs.length - 1)]
+      if (!this.failures++) {
+        console.error('[store] write failed:', e.message)
+        try {
+          this.onError(e)
+        } catch {}
+      }
+      clearTimeout(this.timer) // onError may have saved something
+      this.timer = setTimeout(() => this.flush(), wait)
+      if (this.timer.unref) this.timer.unref() // a disk that stays full must not keep the process alive
+      return false
+    }
+  }
+
+  /** The last write before quitting: there is no later retry, so wait out a short lock here. */
+  close() {
+    for (let i = 0; i < 5; i++) {
+      if (this.flush()) return true
+      sleepSync(100)
+    }
+    return false
+  }
+
+  /** On the disk, not just in the system's cache, before it takes the place of the old file. */
+  write(file, text) {
+    const fd = this.fs.openSync(file, 'w')
+    try {
+      this.fs.writeFileSync(fd, text, 'utf8')
+      this.fs.fsyncSync(fd)
+    } finally {
+      this.fs.closeSync(fd)
+    }
+  }
+
+  /** Keep the version that is about to be replaced, at most every ten minutes. Failing here doesn't stop the save. */
+  refreshBackup() {
+    if (!this.mainGood) return
+    try {
+      const age = this.fs.existsSync(this.backup) ? Date.now() - this.fs.statSync(this.backup).mtimeMs : Infinity
+      if (Math.abs(age) <= BACKUP_AGE_MS) return
+      const tmp = this.backup + '.tmp'
+      this.fs.copyFileSync(this.file, tmp)
+      this.fs.utimesSync(tmp, new Date(), new Date()) // a copy keeps the old time on Windows
+      this.fs.renameSync(tmp, this.backup)
+    } catch (e) {
+      console.warn('[store] backup failed', e.message)
+    }
   }
 }
 

@@ -388,6 +388,13 @@ main.initialize(data, sense)
       assert.equal((await main.importMemory()).ok, false)
       assert.equal(pc.get('memories').length, 1, 'a wrong file changes nothing')
       electron.pick.open = { canceled: false, filePaths: [file] }
+      assert.equal(pc.flush(), true)
+      pc.flush = () => false
+      const refused = await main.importMemory()
+      assert.equal(refused.ok, false, 'no import (and no backup of an old file) while saving fails')
+      assert.equal(pc.get('memories').length, 1)
+      assert.equal(fs.readdirSync(path.dirname(pc.file)).filter((f) => f.startsWith('pet-data.backup-')).length, 0)
+      delete pc.flush
       const res = await main.importMemory()
       assert.equal(res.ok, true, res.text)
       const saved = JSON.parse(fs.readFileSync(pc.file, 'utf8'))

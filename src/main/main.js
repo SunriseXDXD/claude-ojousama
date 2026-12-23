@@ -3522,7 +3522,7 @@ async function importMemory() {
   try {
     if (fs.statSync(r.filePaths[0]).size > MAX_IMPORT_BYTES) throw new Error(T('文件太大了', 'The file is too large'))
     const { patch, summary: sum } = mergeData(store.data, parseImport(fs.readFileSync(r.filePaths[0], 'utf8')))
-    store.flush()
+    if (!store.flush()) throw new Error(T('现在的数据写不进硬盘，先不导入', 'The current data can\'t be written to disk, so nothing was imported'))
     backup = backupFile(store.file)
     const { settings, ...parts } = patch
     for (const [key, value] of Object.entries(parts)) store.set(key, value)
@@ -3592,6 +3592,20 @@ async function endDrag(why = 'up') {
   }
 }
 
+/** After the greeting, once: her save file was damaged, and what became of it. */
+async function tellRecovered() {
+  const r = store.recovered
+  if (!r || state.recoveredTold) return
+  state.recoveredTold = true
+  const text =
+    r.from === 'backup'
+      ? T(`存档坏了，${P.me()}用备份找回来了。坏掉的那份也留着。`, 'My save file was damaged. I restored a backup and kept the damaged copy.')
+      : T('存档坏了，又没有备份，只能从头开始。坏掉的文件留着，也许还能救。', "My save file was damaged and there was no backup, so I'm starting over. I kept the damaged file in case it can be rescued.")
+  logActivity('memory', text)
+  const c = await say(text, { ttl: 60000, buttons: [{ id: 'open', label: T('打开文件夹', 'Open folder') }, { id: 'ok', label: T('知道了', 'Got it') }] })
+  if (c === 'open') shell.openPath(path.dirname(store.file))
+}
+
 function wireIpc() {
   // Renderers ask once, synchronously, so their first paint is already in the right language.
   ipcMain.on('i18n:lang', (e) => (e.returnValue = lang()))
@@ -3600,7 +3614,7 @@ function wireIpc() {
     refreshBase()
     setTimeout(() => {
       once('wave', 2)
-      say(ensureAgent() ? P.pick(P.LINES.hello) : T(`……找不到 ${backend().name}。先装好并登录，或者右键${P.me()} → 设置，填一下路径。`, `…Can't find ${backend().name}. Install it and log in first, or right-click me → Settings and fill in the path.`), { ttl: 5000 })
+      say(ensureAgent() ? P.pick(P.LINES.hello) : T(`……找不到 ${backend().name}。先装好并登录，或者右键${P.me()} → 设置，填一下路径。`, `…Can't find ${backend().name}. Install it and log in first, or right-click me → Settings and fill in the path.`), { ttl: 5000 }).then(tellRecovered)
     }, 600)
   })
   ipcMain.on('pet:rects', (_e, rects) => (state.rects = Array.isArray(rects) ? rects : []))
@@ -3998,6 +4012,7 @@ if (!app.requestSingleInstanceLock()) {
   app.whenReady().then(async () => {
     migrateUserData()
     store = new Store(app.getPath('userData'))
+    store.onError = (e) => say(T(`存档写不进硬盘（${short(e.message, 60)}）。${P.me()}会接着试，先别关掉我。`, `I can't write my save file (${short(e.message, 60)}). I'll keep trying, so don't quit me yet.`), { ttl: 12000 })
     artifacts = new ArtifactStore({
       dir: path.join(app.getPath('userData'), 'artifacts'),
       get: () => store.get('artifacts') || [],
@@ -4111,7 +4126,7 @@ if (!app.requestSingleInstanceLock()) {
       screenSense.dispose()
       ScreenSense.sweepSync() // no screenshot outlives the app
     }
-    if (store) store.flush()
+    if (store) store.close()
   })
   app.on('will-quit', () => globalShortcut.unregisterAll())
 }
