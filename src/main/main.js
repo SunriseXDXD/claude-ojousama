@@ -17,6 +17,7 @@ const {
   systemPreferences,
   desktopCapturer,
   utilityProcess,
+  net,
 } = require('electron')
 const fs = require('fs')
 const fsp = fs.promises
@@ -51,6 +52,8 @@ const { StockWatch, normalizeSymbol, normalizeTimes } = require('./stocks')
 const { Blackboard, needsBoard, briefOf, patchFromResult } = require('./blackboard')
 const APP_VERSION = require('../../package.json').version
 const { PluginHost } = require('./plugins/host')
+const { Catalog } = require('./plugins/catalog')
+const { Shelf } = require('./plugins/shelf')
 const { desktopMode } = require('./platform')
 const { setAutoStart } = require('./autostart')
 
@@ -119,7 +122,7 @@ function ensureStartMenuShortcut() {
   }
 }
 
-let store, petWin, panelWin, tray, motion, proactive, agent, notes, screenSense, brain, growth, agenda, weather, updater, stocks, board, artifacts, plugins
+let store, petWin, panelWin, tray, motion, proactive, agent, notes, screenSense, brain, growth, agenda, weather, updater, stocks, board, artifacts, plugins, shelf
 let quitting = false
 /** The AI core in use (Claude Code, Codex or DeepSeek Harness); it also decides her character. */
 const backend = () => backendOf(S())
@@ -3947,6 +3950,7 @@ function snapshot() {
     screenCapabilities: screenSense ? screenSense.capabilities() : null,
     chatWith: { screen: chatScreenOn(), clipboard: !!S().chatClipboard },
     stocks: stocks ? stocks.status(Date.now(), stockTimes()) : null,
+    plugins: shelf ? shelf.state() : null,
   }
 }
 let broadcastTimer = null
@@ -4600,6 +4604,18 @@ function wireIpc() {
     artifacts.remove(id)
     return true
   })
+  // the 插件 page
+  ipcMain.handle('plugins:list', () => shelf && shelf.refresh())
+  ipcMain.handle('plugins:install', (_e, id) => shelf && shelf.install(id))
+  ipcMain.handle('plugins:cancel', (_e, id) => shelf && shelf.cancel(id))
+  ipcMain.handle('plugins:remove', (_e, id) => shelf && shelf.remove(id))
+  ipcMain.handle('plugins:enable', (_e, { id, on }) => shelf && shelf.enable(id, !!on))
+  ipcMain.handle('plugins:set', (_e, { id, key, value }) => !!plugins && plugins.setValue(id, key, value))
+  ipcMain.handle('plugins:button', (_e, { id, button }) => !!shelf && shelf.button(id, button))
+  ipcMain.handle('plugins:link', async () => {
+    const r = await dialog.showOpenDialog(panelWin, { properties: ['openDirectory'] })
+    return r.canceled || !shelf ? null : shelf.link(r.filePaths[0])
+  })
   ipcMain.on('artifact:panel', (_e, id) => openPanel(typeof id === 'string' ? 'artifacts:' + id : 'artifacts'))
   ipcMain.on('board:close', () => board && board.hide())
   ipcMain.on('board:pin', (_e, v) => board && board.setPinned(!!v))
@@ -4822,14 +4838,19 @@ if (!app.requestSingleInstanceLock()) {
     agenda = new Agenda(controller)
     brain = new Brain(controller)
     brain.start()
+    const pluginRoot = path.join(app.getPath('userData'), 'plugins')
     plugins = new PluginHost({
-      root: path.join(app.getPath('userData'), 'plugins'),
+      root: pluginRoot,
       spawn: (runner, args, { env }) => utilityProcess.fork(runner, args, { env, stdio: 'pipe', serviceName: `Plugin ${args[0]}` }),
       bridge: pluginBridge,
       state: { get: () => S().plugins, set: (all) => store.patch('settings', { plugins: all }) },
       character: () => ({ id: P.character().id, name: P.name(), me: P.me() }),
     })
     plugins.on('gone', pluginGone)
+    plugins.on('change', broadcast)
+    const catalog = new Catalog({ root: pluginRoot, fetch: (url, init) => net.fetch(url, init), hold: (id, fn) => plugins.replace(id, fn) })
+    catalog.recover()
+    shelf = new Shelf({ host: plugins, catalog, changed: broadcast })
     plugins.startAll().catch((e) => console.error('[plugins]', e))
     if (!DESKTOP.floating) openPanel('chat')
     for (const ev of ['display-metrics-changed', 'display-removed']) screen.on(ev, onDisplayChange)
@@ -4849,7 +4870,7 @@ if (!app.requestSingleInstanceLock()) {
         proactive: () => proactive,
         handleInput, currentBase, heldEmotion, holdEmotion, endHeld,
         board: () => board, toBoard, showBoard, startRun, replayMessage, replayActivity,
-        plugins: () => plugins,
+        plugins: () => plugins, shelf: () => shelf,
         stocks: () => stocks, runStockScan, analyzeStock, stockTick,
         win: () => petWin,
         panel: () => panelWin,

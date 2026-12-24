@@ -68,7 +68,7 @@ const PAGES = {
   notes: { title: T('手帐', 'Planner'), tabs: { todos: T('待办', 'To-dos'), goals: T('目标', 'Goals'), tasks: T('后台任务', 'Tasks'), stocks: T('美股', 'Stocks') } },
   artifacts: { title: T('作品', 'Artifacts'), tabs: { artifacts: '' } },
   bond: { title: T('羁绊', 'Bond'), tabs: { growth: T('一起走过的', 'Together'), memory: T('她记得的', 'Memories'), activity: T('她做过的', 'Activity') } },
-  settings: { title: T('设置', 'Settings'), tabs: { basic: T('基本', 'General'), core: T('AI 内核', 'AI core'), company: T('陪伴', 'Behaviour'), screen: T('看屏幕', 'Screen'), rules: T('权限', 'Permissions') } },
+  settings: { title: T('设置', 'Settings'), tabs: { basic: T('基本', 'General'), core: T('AI 内核', 'AI core'), company: T('陪伴', 'Behaviour'), screen: T('看屏幕', 'Screen'), rules: T('权限', 'Permissions'), plugins: T('插件', 'Plugins') } },
   lesson: { title: T('黑板', 'Blackboard'), tabs: { lesson: '' } },
 }
 const lastTab = {} // page -> the tab it was left on
@@ -107,6 +107,7 @@ function openPage(name, tab) {
   if (name === 'log') $('#messages').scrollTop = $('#messages').scrollHeight
   if (tab === 'stocks') refreshStocks(true)
   if (tab === 'artifacts' && snap) renderArtifacts(true)
+  if (tab === 'plugins') pet.invoke('plugins:list')
 }
 $$('#menu button').forEach((b) => b.addEventListener('click', () => (page === b.dataset.menu ? openPage(null) : openPage(b.dataset.menu))))
 $('#drawer-close').addEventListener('click', () => openPage(null))
@@ -724,6 +725,39 @@ function renderSettings() {
   renderScreenCapabilities()
 }
 
+const pluginCards = new Map() // id -> { key: what is drawn, node, open }
+function pluginAct(what, data) {
+  if (what === 'log') return pet.invoke('open:path', data.path)
+  if (what === 'update-her') {
+    openPage('settings', 'screen')
+    $('#update-check').scrollIntoView({ block: 'center' })
+    return $('#update-check').focus()
+  }
+  pet.invoke('plugins:' + what, ['install', 'cancel', 'remove'].includes(what) ? data.id : data)
+}
+/** Only cards with something new are drawn again: an open list or a focused button elsewhere is left alone. */
+function renderPlugins() {
+  const { plugins, empty, loading, error, readAt } = snap.plugins || { plugins: [] }
+  const list = $('#plugin-list')
+  for (const id of pluginCards.keys()) if (!plugins.some((p) => p.id === id)) pluginCards.delete(id)
+  const nodes = plugins.map((p) => {
+    const card = pluginCards.get(p.id) || { open: false }
+    const key = JSON.stringify(p)
+    if (card.key === key) return card.node
+    const focus = card.node && card.node.contains(document.activeElement) ? document.activeElement.dataset.focus : ''
+    const node = PluginView.pluginCard(p, { el, T, act: pluginAct, confirm: (q) => confirm(q), open: card.open, onOpen: (v) => (card.open = v) })
+    if (card.node) card.node.replaceWith(node)
+    pluginCards.set(p.id, Object.assign(card, { key, node }))
+    const again = focus && [...node.querySelectorAll('[data-focus]')].find((x) => x.dataset.focus === focus)
+    if (again) again.focus({ preventScroll: true })
+    return node
+  })
+  if (nodes.length !== list.children.length || nodes.some((n, i) => n !== list.children[i])) list.replaceChildren(...nodes)
+  $('#plugin-check').disabled = !!loading
+  const state = loading ? T('正在看插件仓库…', 'Looking at the plugin repository…') : error || (empty ? T('插件仓库还没有内容', 'The plugin repository is still empty') : readAt ? T(`${fmt(readAt)} 看过插件仓库`, `Plugin repository checked ${fmt(readAt)}`) : '')
+  if ($('#plugin-shop').textContent !== state) $('#plugin-shop').textContent = state
+}
+
 /** The two boxes under your line, and what really went along with the last thing you said. */
 function renderWith() {
   const { screen, clipboard } = snap.chatWith || {}
@@ -765,6 +799,7 @@ function render() {
       (u.updating ? T(' · ⏳ 正在更新…', ' · ⏳ updating…') : u.available ? T(` · 🎁 GitHub 上有 ${u.count} 个新提交`, ` · 🎁 ${u.count} new commit(s) on GitHub`) : checked)
     : T(`当前版本 v${snap.version || '?'}`, `Version v${snap.version || '?'}`) + (u.available ? T(` · 🎁 新版本 v${u.available} 可以下载`, ` · 🎁 v${u.available} available to download`) : checked)
   renderSettings()
+  renderPlugins()
   refreshStocks()
   $('#note-post').textContent = snap.noteOpen ? T('📌 便签已贴出', '📌 Note is up') : T('📌 贴到桌面', '📌 Put on desktop')
 }
@@ -871,6 +906,11 @@ $('#update-check').addEventListener('click', async (e) => {
   } finally {
     e.target.disabled = false
   }
+})
+$('#plugin-check').addEventListener('click', () => pet.invoke('plugins:list'))
+$('#plugin-link').addEventListener('click', async () => {
+  const r = await pet.invoke('plugins:link')
+  if (r) $('#plugin-link-state').textContent = r.ok ? '' : r.error
 })
 $('#mem-form').addEventListener('submit', async (e) => {
   e.preventDefault()

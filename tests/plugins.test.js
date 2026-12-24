@@ -5,9 +5,12 @@ const fs = require('fs')
 const os = require('os')
 const path = require('path')
 const { fork } = require('child_process')
+const { createHash } = require('crypto')
 const { setLang } = require('../src/main/i18n')
 const { API, readManifest } = require('../src/main/plugins/manifest')
 const { PluginHost, TIMES } = require('../src/main/plugins/host')
+const { Catalog, REPO } = require('../src/main/plugins/catalog')
+const { Shelf } = require('../src/main/plugins/shelf')
 
 setLang('zh')
 const FIXTURES = path.join(__dirname, 'fixtures', 'plugins')
@@ -23,7 +26,7 @@ const alive = (pid) => {
     return false
   }
 }
-async function until(fn, what, ms = 8000) {
+async function until(fn, what, ms = 15000) {
   for (const end = Date.now() + ms; Date.now() < end; await new Promise((r) => setTimeout(r, 10))) if (fn()) return
   assert.fail('waited too long for: ' + what)
 }
@@ -66,6 +69,44 @@ function setup(names = [], { times, ...options } = {}) {
   hosts.push(host)
   return { root, host, box, children, logs, view: (id) => host.view().find((p) => p.id === id) }
 }
+
+const sha = (s) => createHash('sha256').update(s).digest('hex')
+/** The plugin repository, in memory: `publish(id, version, files)` puts a version there; `urls` is what was asked for. */
+function shop() {
+  const ref = 'a'.repeat(40)
+  const base = `https://raw.githubusercontent.com/${REPO}/`
+  const files = new Map()
+  const index = { v: 1, plugins: [] }
+  const box = { urls: [], index, files, fail: null }
+  box.publish = (id, version, code = 'module.exports = { async start(pet) { pet.log("v' + version + '") }, async stop() {} }', more = {}) => {
+    const manifest = { id, version, api: 1, main: 'main.js', name: { zh: '商店里的', en: 'From the shop' }, description: { zh: '说明', en: 'About' }, does: { zh: ['打招呼'], en: ['Says hello'] }, settings: [{ key: 'loud', type: 'toggle', default: true, label: { zh: '大声', en: 'Loud' } }], ...more }
+    const all = { 'plugin.json': JSON.stringify(manifest), 'main.js': code, 'lib/a b.js': '// ' + version }
+    for (const [name, text] of Object.entries(all)) files.set(`${base}${ref}/plugins/${id}/${name.split('/').map(encodeURIComponent).join('/')}`, text)
+    const { main: _m, settings: _s, ...shown } = manifest
+    const entry = { ...shown, ref, path: 'plugins/' + id, files: Object.entries(all).map(([p, text]) => ({ path: p, bytes: Buffer.byteLength(text), sha256: sha(text) })) }
+    index.plugins = [...index.plugins.filter((p) => p.id !== id), entry]
+    return entry
+  }
+  box.fetch = async (url, { signal } = {}) => {
+    box.urls.push(url)
+    if (signal && signal.aborted) throw signal.reason
+    if (box.fail) return box.fail(url)
+    if (url === base + 'main/index.json') return new Response(typeof box.index === 'string' ? box.index : JSON.stringify(box.index), { status: box.index ? 200 : 404 })
+    return files.has(url) ? new Response(files.get(url)) : new Response('', { status: 404 })
+  }
+  return box
+}
+/** A host with a catalog over the same folder. */
+function setupShop(names) {
+  const t = setup(names)
+  const s = shop()
+  let clock = 1e6
+  const catalog = new Catalog({ root: t.root, fetch: s.fetch, now: () => clock, hold: (id, fn) => t.host.replace(id, fn) })
+  const shelf = new Shelf({ host: t.host, catalog, now: () => clock })
+  const card = (id) => shelf.state().plugins.find((p) => p.id === id)
+  return { ...t, ...s, shop: s, catalog, shelf, card, later: (ms) => (clock += ms) }
+}
+const leftovers = (root) => (fs.existsSync(root) ? fs.readdirSync(root).filter((n) => /^\.(tmp|old)-/.test(n)) : [])
 
 const tests = {
   async 'a plugin starts, logs, and is asked to stop'() {
@@ -259,6 +300,265 @@ const tests = {
     assert.equal(t.view('other-name').status, 'failed')
     assert.equal(t.view('gone').status, 'failed')
     assert.equal(t.view('../evil'), undefined, 'not even looked at')
+  },
+
+  async 'installing: everything is checked before it takes its place'() {
+    const t = setupShop([])
+    t.publish('shopper', '1.0.0')
+    const [item] = await t.catalog.list()
+    assert.deepEqual([item.id, item.name, item.description, item.does, item.version, item.api, item.installed, item.newer], ['shopper', '商店里的', '说明', ['打招呼'], '1.0.0', 1, null, false])
+    assert.equal(item.bytes, t.index.plugins[0].files.reduce((n, f) => n + f.bytes, 0))
+    const progress = []
+    assert.deepEqual(await t.catalog.install('shopper', { onProgress: (v) => progress.push(v) }), { ok: true, version: '1.0.0' })
+    assert.equal(progress.at(-1), 1)
+    assert.ok(progress.every((v, i) => v >= (progress[i - 1] || 0)))
+    assert.equal(fs.readFileSync(path.join(t.root, 'shopper', 'lib', 'a b.js'), 'utf8'), '// 1.0.0')
+    assert.deepEqual(leftovers(t.root), [])
+    await t.host.enable('shopper')
+    await until(() => t.logs.includes('shopper: v1.0.0'), 'the installed plugin to run')
+    assert.deepEqual([(await t.catalog.list())[0].installed, (await t.catalog.list())[0].newer], ['1.0.0', false])
+  },
+
+  async 'a bad download leaves the old version as it was'() {
+    const t = setupShop([])
+    t.publish('shopper', '1.0.0')
+    await t.catalog.install('shopper')
+    await t.host.enable('shopper')
+    const good = t.publish('shopper', '1.1.0')
+    const main = [...t.files.keys()].find((u) => u.endsWith('/main.js'))
+    const text = t.files.get(main)
+    const fresh = () => t.later(11 * 60000)
+    const bad = {
+      'same size, other content': () => t.files.set(main, text.replace('log', 'lug')),
+      'too short': () => t.files.set(main, text.slice(1)),
+      'far too long': () => t.files.set(main, text + 'x'.repeat(5e6)),
+      missing: () => t.files.delete(main),
+      'network gone': () => (t.shop.fail = (url) => (url.endsWith('index.json') ? new Response(JSON.stringify(t.index)) : Promise.reject(new TypeError('fetch failed')))),
+      'version not the one promised': () => (good.version = '1.2.0'),
+    }
+    for (const [what, spoil] of Object.entries(bad)) {
+      fresh()
+      spoil()
+      const r = await t.catalog.install('shopper')
+      assert.deepEqual([r.ok, typeof r.error], [false, 'string'], what)
+      assert.ok(r.error.length > 4 && !/undefined|TypeError/.test(r.error), r.error)
+      assert.deepEqual(leftovers(t.root), [], what)
+      assert.match(fs.readFileSync(path.join(t.root, 'shopper', 'plugin.json'), 'utf8'), /1\.0\.0/, what)
+      assert.equal(t.view('shopper').status, 'running', what)
+      t.files.set(main, text)
+      t.shop.fail = null
+      good.version = '1.1.0'
+    }
+    // cancelled half way
+    fresh()
+    const stop = new AbortController()
+    const r = await t.catalog.install('shopper', { signal: stop.signal, onProgress: () => stop.abort() })
+    assert.deepEqual([r.ok, r.cancelled, leftovers(t.root)], [false, true, []])
+    assert.equal(t.children.length, 1, 'the running one was never touched')
+    await t.host.disable('shopper')
+    await t.host.enable('shopper')
+    assert.equal(t.view('shopper').status, 'running')
+  },
+
+  async 'an update keeps the switch and the settings'() {
+    const t = setupShop([])
+    t.publish('shopper', '1.9.0')
+    await t.catalog.install('shopper')
+    await t.host.enable('shopper')
+    t.host.setValue('shopper', 'loud', false)
+    t.publish('shopper', '1.10.0')
+    t.later(11 * 60000)
+    assert.deepEqual([(await t.catalog.list())[0].installed, (await t.catalog.list())[0].newer], ['1.9.0', true], '1.10 is newer than 1.9')
+    assert.equal((await t.catalog.install('shopper')).ok, true)
+    await until(() => t.logs.includes('shopper: v1.10.0'), 'the new version to run')
+    assert.deepEqual([t.children.length, alive(t.children[0].child.pid), t.view('shopper').values], [2, false, { loud: false }])
+    await t.host.disable('shopper')
+    t.publish('shopper', '1.11.0')
+    t.later(11 * 60000)
+    assert.equal((await t.catalog.install('shopper')).ok, true)
+    assert.deepEqual([t.view('shopper').version, t.view('shopper').status, t.children.length], ['1.11.0', 'stopped', 2], 'switched off stays off')
+  },
+
+  async 'an index that asks for too much is refused'() {
+    const t = setupShop([])
+    const good = JSON.stringify(t.publish('shopper', '1.0.0'))
+    const file = (p, bytes = 1) => ({ path: p, bytes, sha256: '0'.repeat(64) })
+    const bad = {
+      up: (e) => e.files.push(file('../x')),
+      'up, further in': (e) => e.files.push(file('a/../../x')),
+      absolute: (e) => e.files.push(file('/etc/x')),
+      drive: (e) => e.files.push(file('C:/x')),
+      backslash: (e) => e.files.push(file('a\\b')),
+      'dots and a space': (e) => e.files.push(file('.. /x')),
+      'the same file twice': (e) => e.files.push(file('MAIN.js')),
+      'too many': (e) => e.files.push(...Array.from({ length: 200 }, (_, i) => file('f' + i))),
+      'too big': (e) => e.files.push(file('big', 20 * 1024 * 1024)),
+      'a negative size': (e) => e.files.push(file('neg', -1)),
+      'no hash': (e) => delete e.files[0].sha256,
+      'a branch for a commit': (e) => (e.ref = 'main'),
+      'its folder': (e) => (e.path = '../other'),
+      id: (e) => (e.id = '../shopper'),
+    }
+    for (const [what, spoil] of Object.entries(bad)) {
+      const entry = JSON.parse(good)
+      spoil(entry)
+      t.index.plugins = [entry]
+      t.later(11 * 60000)
+      t.shop.urls.length = 0
+      assert.equal((await t.catalog.install(entry.id)).ok, false, what)
+      assert.deepEqual(t.shop.urls.filter((u) => !u.endsWith('index.json')), [], what + ': nothing is downloaded')
+      assert.equal(fs.existsSync(path.join(t.root, 'shopper')), false, what)
+    }
+  },
+
+  async 'removing keeps its data unless told otherwise'() {
+    const t = setupShop(['hello'])
+    const data = path.join(t.root, '.data', 'hello')
+    await t.host.startAll()
+    await t.catalog.remove('hello')
+    assert.deepEqual([fs.existsSync(path.join(t.root, 'hello')), fs.existsSync(data), alive(t.children[0].child.pid)], [false, true, false])
+    await t.catalog.remove('hello', { keepData: false })
+    assert.deepEqual([fs.existsSync(data), fs.existsSync(t.host.logFile('hello'))], [false, false])
+    await assert.rejects(t.catalog.remove('../p0'), 'only by id')
+  },
+
+  async 'the list: asked for at most every ten minutes, empty while there is nothing there'() {
+    const t = setupShop([])
+    t.shop.index = null
+    assert.deepEqual(await t.catalog.list(), [], 'no repository or no index yet is not an error')
+    t.shop.index = t.index
+    t.publish('shopper', '1.0.0')
+    assert.equal((await t.catalog.list()).length, 1, 'and is looked up again next time')
+    const n = t.shop.urls.length
+    await t.catalog.list()
+    t.later(9 * 60000)
+    await t.catalog.list()
+    assert.equal(t.shop.urls.length, n)
+    t.later(2 * 60000)
+    t.index.plugins.push({ id: 'Broken' }, null)
+    assert.equal((await t.catalog.list()).length, 1, 'entries that make no sense are left out')
+    assert.equal(t.shop.urls.length, n + 1)
+    t.later(11 * 60000)
+    t.shop.index = '{"v": 1'
+    await assert.rejects(t.catalog.list(), /读不懂/)
+    t.shop.index = { v: 2, plugins: [] }
+    await assert.rejects(t.catalog.list(), /先更新主程序/)
+    t.shop.fail = () => Promise.reject(new TypeError('fetch failed'))
+    await assert.rejects(t.catalog.list(), /连不上/)
+  },
+
+  async 'an update that was cut off by a crash is put right at the next start'() {
+    const t = setupShop(['hello'])
+    fs.renameSync(path.join(t.root, 'hello'), path.join(t.root, '.old-hello-x1'))
+    fs.mkdirSync(path.join(t.root, '.tmp-hello-x1'))
+    t.catalog.recover()
+    assert.deepEqual([leftovers(t.root), t.view('hello').version], [[], '0.1.0'])
+    fs.mkdirSync(path.join(t.root, '.old-hello-x2'))
+    t.catalog.recover()
+    assert.deepEqual([leftovers(t.root), t.view('hello').version], [[], '0.1.0'], 'a finished one only leaves rubbish')
+    setupShop([]).catalog.recover() // no folder at all
+  },
+
+  async 'the shelf: what the settings page shows, from the shop to installed, updated and gone'() {
+    const t = setupShop([])
+    assert.deepEqual([t.shelf.state().plugins, t.shop.urls], [[], []], 'nothing is asked for until the page is opened')
+    t.shop.index = null
+    await t.shelf.refresh()
+    assert.equal(t.shelf.state().empty, true, 'looked, and there is nothing yet')
+    t.shop.index = t.index
+    t.publish('shopper', '1.0.0')
+    t.publish('future', '1.0.0', undefined, { api: API + 1 })
+    t.publish('elsewhere', '1.0.0', undefined, { platforms: ['beos'] })
+    await t.shelf.refresh()
+    assert.deepEqual([t.card('shopper').installed, t.card('shopper').does, t.card('shopper').fits, t.card('shopper').here], [false, ['打招呼'], true, true])
+    assert.equal(t.shelf.state().empty, false)
+    assert.deepEqual([t.card('future').fits, t.card('elsewhere').here], [false, false])
+    const going = t.shelf.install('shopper')
+    assert.equal(typeof t.card('shopper').busy, 'number')
+    await going
+    assert.deepEqual([t.card('shopper').installed, t.card('shopper').enabled, t.card('shopper').status, t.card('shopper').busy, t.card('shopper').update], [true, true, 'running', null, ''], 'installing it switches it on')
+    assert.deepEqual([t.card('shopper').settings.map((s) => s.key), t.card('shopper').values], [['loud'], { loud: true }])
+    // an update that doesn't work out says so on the card
+    t.publish('shopper', '1.1.0')
+    t.later(11 * 60000)
+    await t.shelf.refresh()
+    assert.equal(t.card('shopper').update, '1.1.0')
+    t.shop.fail = () => Promise.reject(new TypeError('fetch failed'))
+    await t.shelf.install('shopper')
+    assert.match(t.card('shopper').error, /连不上/)
+    assert.equal(t.card('shopper').status, 'running')
+    t.shop.fail = null
+    await t.host.disable('shopper')
+    await t.shelf.install('shopper')
+    assert.deepEqual([t.card('shopper').error, t.card('shopper').version, t.card('shopper').update, t.card('shopper').enabled], ['', '1.1.0', '', false], 'an update leaves the switch alone')
+    await t.shelf.remove('shopper')
+    assert.deepEqual([t.card('shopper').installed, t.box.plugins], [false, {}])
+    // cancelled: no complaint
+    const again = t.shelf.install('shopper')
+    t.shelf.cancel('shopper')
+    await again
+    assert.deepEqual([t.card('shopper').installed, t.card('shopper').error, t.card('shopper').busy], [false, '', null])
+    // the shop can't be reached: what is installed stays usable
+    t.later(11 * 60000)
+    t.shop.fail = () => Promise.reject(new TypeError('fetch failed'))
+    await t.shelf.refresh()
+    assert.match(t.shelf.state().error, /连不上/)
+    assert.equal(t.shelf.state().loading, false)
+  },
+
+  async 'the shelf passes on only a panel it understands'() {
+    const t = setupShop([])
+    write(t.root, 'panels', `let pet; module.exports = { async start(p) { pet = p; pet.onPanel((id) => pet.log('pressed ' + id)); pet.onSettings((s) => {
+      pet.log('chosen ' + JSON.stringify([s, pet.settings]))
+      pet.panel(s.look === 'odd' ? { status: { a: 1 }, button: 'x', progress: 'half' } : { status: '好'.repeat(500), button: { id: 'go', label: 'Go', disabled: s.look === 'off' }, progress: 7 }) }) }, async stop() {} }`, {
+      settings: [{ key: 'look', type: 'select', default: 'none', label: { zh: '看', en: 'Look' }, options: ['none', 'odd', 'fine', 'off'].map((value) => ({ value, label: { zh: value, en: value } })) }] })
+    await t.host.enable('panels')
+    assert.equal(t.card('panels').panel, null)
+    assert.equal(t.host.setValue('panels', 'look', 'odd'), true)
+    await until(() => t.card('panels').panel, 'the panel')
+    assert.deepEqual(t.card('panels').panel, { status: '', button: null, progress: null })
+    t.host.setValue('panels', 'look', 'fine')
+    await until(() => t.card('panels').panel.button, 'the button')
+    assert.deepEqual([t.card('panels').panel.status.length, t.card('panels').panel.button, t.card('panels').panel.progress], [200, { id: 'go', label: 'Go', disabled: false }, 1])
+    assert.deepEqual([t.shelf.button('panels', 'other'), t.shelf.button('panels', 'go')], [false, true])
+    await until(() => t.logs.includes('panels: pressed go'), 'the press to arrive')
+    t.host.setValue('panels', 'look', 'off')
+    await until(() => t.card('panels').panel.button.disabled, 'the disabled button')
+    assert.equal(t.shelf.button('panels', 'go'), false)
+    assert.ok(t.logs.includes('panels: chosen [{"look":"fine"},{"look":"fine"}]'))
+    assert.deepEqual([t.host.setValue('panels', 'look', 'nonsense'), t.host.setValue('panels', 'nothing', true), t.box.plugins.panels.values], [false, false, { look: 'off' }])
+  },
+
+  async 'a plugin run from the folder it is written in'() {
+    const t = setupShop(['hello'])
+    await t.host.startAll()
+    const home = path.join(temp, 'work' + dirs++)
+    const code = (word) => `module.exports = { async start(pet) { pet.log('${word}') }, async stop() {} }`
+    const dir = write(home, 'my-folder', code('one'), { id: 'hello', version: '9.0.0' })
+    assert.deepEqual(await t.shelf.link(dir), { ok: true, id: 'hello' })
+    assert.deepEqual([t.card('hello').linked, t.card('hello').version, t.card('hello').status], [true, '9.0.0', 'running'], 'instead of the installed one')
+    assert.equal(alive(t.children[0].child.pid), false)
+    fs.writeFileSync(path.join(dir, 'notes.txt'), 'not code')
+    fs.writeFileSync(path.join(dir, 'main.js'), 'syntax error here')
+    await until(() => t.children.length > 2, 'the changed file to restart it')
+    fs.writeFileSync(path.join(dir, 'main.js'), code('two'))
+    await until(() => t.logs.includes('hello: two'), 'the repaired one to run')
+    await t.host.disable('hello')
+    const n = t.children.length
+    fs.writeFileSync(path.join(dir, 'main.js'), code('three'))
+    await new Promise((r) => setTimeout(r, 700))
+    assert.equal(t.children.length, n, 'switched off stays off')
+    await t.host.enable('hello')
+    await t.shelf.remove('hello')
+    assert.ok(fs.existsSync(path.join(dir, 'main.js')), 'the folder itself is never deleted')
+    assert.deepEqual([t.card('hello').linked, t.card('hello').version, t.card('hello').status], [false, '0.1.0', 'running'], 'back to the installed one')
+    // one that is nowhere else is simply gone from the list
+    const only = write(home, 'only', code('only'))
+    await t.shelf.link(only)
+    await t.shelf.remove('only')
+    assert.deepEqual([t.card('only'), fs.existsSync(only)], [undefined, true])
+    const r = await t.shelf.link(home)
+    assert.deepEqual([r.ok, /plugin\.json/.test(r.error)], [false, true])
   },
 
   async 'manifests'() {

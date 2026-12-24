@@ -18,9 +18,9 @@ const isText = (v) => isObject(v) && typeof v.zh === 'string' && typeof v.en ===
 const listOf = (v, ok) => Array.isArray(v) && v.every(ok)
 const unique = (list) => new Set(list).size === list.length
 
-/** A path inside the plugin's folder, written with forward slashes. */
+/** A path inside the plugin's folder, written with forward slashes, that means the same on every system. */
 function insidePath(p) {
-  return typeof p === 'string' && !!p && !/[\\:\0]/.test(p) && p.split('/').every((part) => part && part !== '.' && part !== '..')
+  return typeof p === 'string' && !/[\\:*?"<>|\0-\x1f]/.test(p) && p.split('/').every((part) => part && !/[. ]$/.test(part)) // that covers "." and ".."
 }
 
 function isSetting(s) {
@@ -58,14 +58,15 @@ function readManifest(dir, { fs = nodeFs, platform = process.platform } = {}) {
   return { ok: true, manifest: { id, version, api, main, name, description, does, platforms, links, settings, commands } }
 }
 
+const settingFits = (s, v) => (s.type === 'toggle' ? typeof v === 'boolean' : s.options.some((o) => o.value === v))
+
 /** The plugin's settings as they count: what the user chose where that still fits, the default otherwise. */
 function settingValues(manifest, chosen) {
   const own = isObject(chosen) ? chosen : {}
   return Object.fromEntries(manifest.settings.map((s) => {
     const v = Object.hasOwn(own, s.key) ? own[s.key] : undefined
-    const fits = s.type === 'toggle' ? typeof v === 'boolean' : s.options.some((o) => o.value === v)
-    return [s.key, fits ? v : s.default]
+    return [s.key, settingFits(s, v) ? v : s.default]
   }))
 }
 
-module.exports = { API, ID, insidePath, readManifest, settingValues }
+module.exports = { API, ID, VERSION, insidePath, isText, readManifest, settingFits, settingValues }

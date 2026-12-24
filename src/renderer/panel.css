@@ -807,6 +807,76 @@ textarea[data-list] {
   width: auto;
 }
 
+/* ------------------------------------------------------------ plugins */
+
+#plugin-list li {
+  padding: 12px 4px;
+  gap: 6px;
+}
+#plugin-list .head {
+  align-items: flex-start;
+}
+#plugin-list b,
+#plugin-list .muted,
+.plugin-state {
+  overflow-wrap: anywhere;
+}
+#plugin-list .row,
+#plugin-list .fold {
+  margin: 4px 0;
+}
+#plugin-list .fold summary {
+  font-weight: 400;
+  color: var(--muted);
+  font-size: 13px;
+}
+#plugin-list progress {
+  flex: 1;
+  min-width: 80px;
+  height: 8px;
+  accent-color: var(--accent);
+}
+.plugin-state {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  font-size: 13px;
+}
+.plugin-state.error {
+  color: var(--late);
+}
+input.switch {
+  appearance: none;
+  flex: none;
+  position: relative;
+  width: 38px;
+  height: 22px;
+  margin: 2px 0 0;
+  padding: 0;
+  border-radius: 11px;
+  background: var(--field);
+  cursor: pointer;
+}
+input.switch::before {
+  content: '';
+  position: absolute;
+  top: 3px;
+  left: 3px;
+  width: 14px;
+  height: 14px;
+  border-radius: 7px;
+  background: var(--muted);
+  transition: transform 0.15s;
+}
+input.switch:checked {
+  background: var(--accent);
+  border-color: transparent;
+}
+input.switch:checked::before {
+  background: var(--on-accent);
+  transform: translateX(16px);
+}
+
 /* ------------------------------------------------------------ lists */
 
 .list {

@@ -434,6 +434,16 @@
             <span id="screen-state" class="muted"></span>
           </div>
         </div>
+        <div class="group" data-group="plugins">
+          <p class="muted">装上插件，她就多会一件事。插件只来自她自己的插件仓库。</p>
+          <ul id="plugin-list" class="list tasks"></ul>
+          <div class="row"><span id="plugin-shop" class="muted grow" role="status" aria-live="polite"></span><button type="button" id="plugin-check">检查更新</button></div>
+          <details class="fold">
+            <summary>自己写插件</summary>
+            <p class="muted">直接从你的文件夹运行，不会复制；里面的 .js、.json 改了就自动重开。插件是会在你电脑上运行的程序，只加载你信得过的。</p>
+            <div class="row"><button type="button" id="plugin-link">从文件夹加载…</button><span id="plugin-link-state" class="muted grow" role="status"></span></div>
+          </details>
+        </div>
         <div class="group" data-group="rules">
           <p class="muted">自动 / 先问我 / 禁止</p>
           <label>帮你搬文件（聊天里让她搬）
@@ -485,6 +495,7 @@
     <script src="vendor/katex/katex.min.js"></script>
     <script src="markdown.js"></script>
     <script src="chat-view.js"></script>
+    <script src="plugin-view.js"></script>
     <script src="glass.js"></script>
     <script src="scene.js"></script>
     <script src="portrait.js"></script>

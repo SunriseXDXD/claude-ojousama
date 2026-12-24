@@ -95,6 +95,14 @@ const INVOKE = [
   'artifact:browser',
   'artifact:board',
   'artifact:remove',
+  'plugins:list',
+  'plugins:install',
+  'plugins:cancel',
+  'plugins:remove',
+  'plugins:enable',
+  'plugins:set',
+  'plugins:button',
+  'plugins:link',
 ]
 const ON = ['pet:cmd', 'stage', 'state', 'chat:live', 'panel:tab', 'note:state', 'board:state']
 

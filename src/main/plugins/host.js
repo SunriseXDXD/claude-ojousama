@@ -5,7 +5,7 @@ const { EventEmitter } = require('events')
 const fs = require('fs')
 const path = require('path')
 const { T, lang } = require('../i18n')
-const { ID, readManifest, settingValues } = require('./manifest')
+const { ID, readManifest, settingFits, settingValues } = require('./manifest')
 
 const RUNNER = path.join(__dirname, 'runner.js')
 const TIMES = {
@@ -13,6 +13,7 @@ const TIMES = {
   stop: 3000, // and stop() this long, then the process is killed
   restart: [1000, 5000, 30000], // waits before trying again after the 1st, 2nd and 3rd crash
   window: 10 * 60000, // that many crashes within this time and she gives up on it
+  settle: 300, // a plugin run from its own folder starts again this long after the last change there
 }
 const LOG_BYTES = 200 * 1024
 const LOG_LINE = 4000
@@ -85,6 +86,9 @@ class PluginHost extends EventEmitter {
       return {
         id,
         name: ok ? T(manifest.name.zh, manifest.name.en) : id,
+        description: ok ? T(manifest.description.zh, manifest.description.en) : '',
+        linked: !!this.conf(id).linked,
+        log: p.log || fs.existsSync(this.logFile(id)) ? this.logFile(id) : '',
         version: ok ? manifest.version : '',
         enabled: !!this.conf(id).enabled,
         status: p.status,
@@ -111,10 +115,13 @@ class PluginHost extends EventEmitter {
   }
 
   async startAll() {
+    this.closed = false
     await Promise.all(this.ids().filter((id) => this.conf(id).enabled).map((id) => this.start(this.entry(id))))
   }
 
+  /** For quitting: nothing starts again after this. */
   async stopAll() {
+    this.closed = true
     await Promise.all([...this.plugins.values()].map((p) => this.stop(p)))
   }
 
@@ -131,12 +138,88 @@ class PluginHost extends EventEmitter {
     await this.stop(this.entry(id))
   }
 
+  /** Run fn while the plugin is stopped and can't start; afterwards it is on again if it is switched on. */
+  async replace(id, fn) {
+    const p = this.entry(id)
+    while (p.held) await p.held
+    let release
+    p.held = new Promise((resolve) => (release = resolve))
+    try {
+      await this.stop(p)
+      return await fn()
+    } finally {
+      p.held = null
+      release()
+      if (this.conf(id).enabled) {
+        p.crashes = []
+        await this.start(p)
+      } else this.emit('change', id)
+    }
+  }
+
+  /** It is not installed any more: its switch and settings go. */
+  async forget(id) {
+    await this.stop(this.entry(id))
+    const { [id]: _gone, ...rest } = this.state.get() || {}
+    this.state.set(rest)
+    this.plugins.delete(id)
+    this.emit('change', id)
+  }
+
+  /** Run it from the folder it is being written in, in place of an installed one, and again whenever its code changes. */
+  async link(id, dir) {
+    await this.replace(id, () => this.setConf(id, { linked: dir, enabled: true }))
+  }
+
+  /** Back to the installed one, if there is one. */
+  async unlink(id) {
+    if (!fs.existsSync(path.join(this.root, id))) return this.forget(id)
+    await this.replace(id, () => this.setConf(id, { linked: undefined }))
+  }
+
+  watch(p) {
+    const dir = this.conf(p.id).linked
+    if (p.watched === dir) return
+    this.unwatch(p)
+    if (!dir) return
+    try {
+      p.watcher = fs.watch(dir, { recursive: true }, (_what, file) => {
+        if (!/\.(js|json)$/.test(file || '') || /(^|[\\/])node_modules[\\/]/.test(file)) return
+        clearTimeout(p.changed)
+        p.changed = setTimeout(() => this.replace(p.id, () => {}).catch((e) => this.log(p, e.stack)), this.times.settle)
+      })
+      p.watcher.on('error', () => this.unwatch(p)) // the folder is gone
+      p.watched = dir
+    } catch (e) {
+      this.log(p, `changes in ${dir} are not noticed: ${e.message}`)
+    }
+  }
+
+  unwatch(p) {
+    clearTimeout(p.changed)
+    if (p.watcher) p.watcher.close()
+    p.watcher = p.watched = null
+  }
+
+  /** The user chose a value on the plugin's card. false = there is no such setting or value. */
+  setValue(id, key, value) {
+    const { ok, manifest } = this.read(id)
+    const setting = ok && manifest.settings.find((s) => s.key === key)
+    if (!setting || !settingFits(setting, value)) return false
+    this.setConf(id, { values: { ...settingValues(manifest, this.conf(id).values), [key]: value } })
+    const p = this.entry(id)
+    if (p.child) this.post(p, 'settings', settingValues(manifest, this.conf(id).values))
+    this.emit('change', id)
+    return true
+  }
+
   async start(p) {
     p.wanted = true
-    while (p.stopping) await p.stopping
-    if (!p.wanted) return
+    while (p.stopping || p.held) await (p.stopping || p.held)
+    if (!p.wanted || this.closed) return
     if (p.child) return p.ready
     clearTimeout(p.retry)
+    this.watch(p)
     const { ok, manifest, error } = this.read(p.id)
     if (!ok) return this.set(p, 'failed', error)
     let child
@@ -172,6 +255,7 @@ class PluginHost extends EventEmitter {
   async stop(p) {
     p.wanted = false
     clearTimeout(p.retry)
+    if (!p.held) this.unwatch(p)
     if (p.child && !p.stopping) {
       const { child } = p
       clearTimeout(p.deadline)
@@ -260,6 +344,12 @@ class PluginHost extends EventEmitter {
   /** Another girl moved in: tell the plugins that run. */
   characterChanged() {
     for (const p of this.plugins.values()) if (p.child) this.post(p, 'character', this.character())
+  }
+
+  /** The button on its card was pressed. */
+  press(id, button) {
+    const p = this.plugins.get(id)
+    if (p && p.child) this.post(p, 'panel', button)
   }
 
   /** The user told her to do something this plugin offers. false = it can't be passed on. */
