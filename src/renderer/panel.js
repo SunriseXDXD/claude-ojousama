@@ -172,10 +172,21 @@ function speak({ id, text, buttons = [], live = false, update = false, ask = '',
   }
   drawChoices()
 }
-/** She stands high enough for her face to show above the text box, however tall that is. */
+/** A line that failed is taken back: the box shows what she said before it. */
+function takeBack({ id, text, buttons = [], long = false }) {
+  said = { id, buttons, long }
+  $('#open-lesson').hidden = !long || page === 'lesson'
+  $('#asked').hidden = true
+  line.set(formatText(text))
+  line.finish()
+  drawChoices()
+}
+/** Everything above the text box makes room for it, however tall it is: the choices, and her face. */
 function stand() {
-  if (!actor.manifest) return
   const talk = $('#talk').getBoundingClientRect()
+  $('#stage').style.setProperty('--talk-top', `${Math.round(talk.top)}px`)
+  placeChoices(talk.top)
+  if (!actor.manifest) return
   const column = page && innerWidth > 860 ? innerWidth - $('#drawer').getBoundingClientRect().right : 0
   portrait.place(Stage.placeFor({ width: innerWidth, height: innerHeight, room: talk.top || innerHeight * 0.6, column, ...actor.manifest }))
 }
@@ -184,11 +195,18 @@ new ResizeObserver(stand).observe($('#talk'))
 function drawChoices() {
   const box = $('#choices')
   const list = (said && said.buttons) || []
-  // Beside her when there is room; inside the text box while a drawer is open.
-  if (page) $('#talk').insertBefore(box, $('#next'))
-  else $('#stage').insertBefore(box, $('#talk'))
   box.replaceChildren(...list.map((b) => el('button', { type: 'button', class: 'glass', title: b.title || '', onclick: () => pick(b.id) }, b.title || b.label)))
   box.hidden = !list.length
+  placeChoices($('#talk').getBoundingClientRect().top)
+  Glass.apply()
+}
+/** Beside her when there is room above the text box; else (a drawer is open, a small window) inside the box. */
+function placeChoices(top) {
+  const box = $('#choices')
+  const inside = !!page || !Stage.choicesFit({ width: innerWidth, room: top, count: box.children.length })
+  if (inside === (box.parentNode === $('#talk'))) return
+  if (inside) $('#talk').insertBefore(box, $('#next'))
+  else $('#stage').insertBefore(box, $('#talk'))
   Glass.apply()
 }
 function pick(value) {
@@ -216,6 +234,7 @@ pet.on('stage', (cmd) => {
     speak(cmd)
     endIn(cmd.id, cmd.ttl)
   } else if (cmd.type === 'say-update') speak({ ...cmd, update: true })
+  else if (cmd.type === 'back') takeBack(cmd.line)
   else if (cmd.type === 'say-ttl') endIn(cmd.id, cmd.ttl)
   else if (cmd.type === 'hush') {
     if (!said) return

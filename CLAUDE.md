@@ -102,6 +102,10 @@ This file summarises a long claude.ai session (Nov–Dec 2026) that built most o
 - Looks (screen glances) are added to chat context. Held emotions persist until the user interacts.
 - US stock watch (3×/trading day + manual), long-term risers that dropped sharply, compared with 1m / 6m / 1y.
 - Each AI core keeps its own chat history; switching cancels a running reply (`state.chatEpoch` guard).
+- A failed answer (403, no network…) goes by itself after 9 s: from the bubble, the text box (back to her last real line)
+  and the conversation (`sayFailed` / `sweepErrors`; old ones go at start). What the user said stays. Lines of `kind`
+  'passing' / 'failed' are never what the panel goes back to.
+- The choices always stand above the text box (`--talk-top`); without room (`Stage.choicesFit`) they go inside it.
 - The panel shows high-resolution art and no pixel font (the user found pixels too coarse there); the desktop pet stays pixel art.
 - The panel stays simple: her, one text box, one menu. New features go into an existing page, not a new menu entry.
 - She talks like a person, not a narrator or a to-do reminder, and explains like a patient teacher (see TALK / TEACH).

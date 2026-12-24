@@ -83,6 +83,9 @@
     return { x: Math.round(x), top: Math.round(top), scale }
   }
 
+  /** Whether the choices fit beside her, above the text box (room = the height there), without covering her face. */
+  const choicesFit = ({ width, room, count }) => width > 860 && room - 70 >= count * 60
+
   // ------------------------------------------------------------ in the page
 
   const AT_EASE = 11000 // how long she stands one way before she shifts
@@ -204,5 +207,5 @@
     }
   }
 
-  return { poseFor, faceFor, placeFor, Actor, Line, POSES, DAILY }
+  return { poseFor, faceFor, placeFor, choicesFit, Actor, Line, POSES, DAILY }
 })

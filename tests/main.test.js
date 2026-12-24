@@ -73,7 +73,7 @@ vm.createContext(context)
 vm.runInContext(source + `
 globalThis.testMain = {
   startRun, snapshot, glance, setSettings, refreshScreenCapabilities, createPetWindow, togglePet,
-  chatTurn, chat, stopCurrent, newSession, openArchive, removeArchive, archiveList, swapChat, may, openInput, inputState, submitInput, testAgent, finishOnboarding, artifactEvent, exportMemory, importMemory,
+  chatTurn, chat, say, sweepErrors, stopCurrent, newSession, openArchive, removeArchive, archiveList, swapChat, may, openInput, inputState, submitInput, testAgent, finishOnboarding, artifactEvent, exportMemory, importMemory,
   setStore(s, g) { store = s; growth = g },
   setArtifacts(a) { artifacts = a },
   state, controller, currentBase, heldEmotion, holdEmotion, endHeld, reactionFor, runActions, say, hush, handleChatEvent, toBoard, replayMessage, replayActivity, reactToGlance, presentAsk, stageNow, remark,
@@ -364,6 +364,40 @@ main.initialize(data, sense)
     assert.equal(data.chat.messages.at(-1).role, 'note', 'stopped before the first word: only the note')
     assert.equal(data.chat.messages.at(-2).text, '排队的')
     assert.ok(!cmds.some((c) => c.type === 'anim' && c.name === 'error'), 'no error pose')
+    // A failed answer (403…) is said, then goes by itself; what she said before it comes back, what the user said stays.
+    {
+      const panel = cmds.length, before = data.chat
+      data.chat = { sessionId: null, messages: [] }
+      main.state.failedMs = 40
+      main.say('上一句', { ttl: 1 })
+      main.chat('会失败的', { typed: true })
+      await tick()
+      runs.at(-1).emit('event', { type: 'text', text: 'API Error: 403 Forbidden' })
+      runs.at(-1).emit('done', { ok: false, error: 'API Error: 403 Forbidden' })
+      await tick()
+      assert.deepEqual(from(), ['user:会失败的', 'error:API Error: 403 Forbidden'], 'shown at first, not kept as if it were her answer')
+      assert.ok(cmds.slice(panel).some((c) => c.type === 'say' && c.kind === 'failed' && c.text.includes('403')))
+      await new Promise((r) => setTimeout(r, 320))
+      assert.deepEqual(from(), ['user:会失败的'], 'gone by itself')
+      assert.equal(main.state.line.text, '上一句', 'the panel is back at her last real line')
+      // Half an answer before the failure is worth keeping.
+      main.chat('说到一半', { typed: true })
+      await tick()
+      runs.at(-1).emit('event', { type: 'text', text: '先看第一步' })
+      runs.at(-1).emit('done', { ok: false, error: 'network' })
+      await new Promise((r) => setTimeout(r, 330))
+      assert.deepEqual(from().slice(1), ['user:说到一半', 'assistant:先看第一步（没说完）'])
+      // Old failures in any conversation go when she starts.
+      data.chat = { sessionId: null, messages: [{ role: 'error', text: 'x', ts: 1 }, { role: 'user', text: 'a', ts: 2 }] }
+      data.chats = { codex: { sessionId: null, messages: [{ role: 'error', text: 'x', ts: 1 }] } }
+      data.chatArchive = [{ id: 'c1', messages: [{ role: 'user', text: 'b', ts: 1 }, { role: 'error', text: 'x', ts: 2 }] }]
+      main.sweepErrors()
+      assert.equal(JSON.stringify([data.chat.messages.length, data.chats.codex.messages.length, data.chatArchive[0].messages.length]), '[1,0,1]')
+      data.chats = {}
+      data.chatArchive = []
+      data.chat = before
+      main.state.failedMs = undefined
+    }
     // Nothing heard for a long time: say so once, with a way out.
     main.state.quietMs = 30
     main.chat('没有回音', { typed: true })

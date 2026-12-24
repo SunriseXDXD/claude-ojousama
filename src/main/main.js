@@ -186,7 +186,10 @@ function sendPet(cmd) {
 const STAGE_CMDS = new Set(['say', 'say-update', 'say-ttl', 'hush', 'anim'])
 function onStage(cmd) {
   if (!STAGE_CMDS.has(cmd.type)) return
-  if (cmd.type === 'say') state.line = { id: cmd.id, text: cmd.text, buttons: cmd.buttons || [], ask: cmd.ask, long: cmd.long }
+  if (cmd.type === 'say') {
+    state.line = { id: cmd.id, text: cmd.text, buttons: cmd.buttons || [], ask: cmd.ask, long: cmd.long }
+    if (!cmd.live && !cmd.kind) state.lastLine = state.line // what the panel goes back to after a failure
+  }
   else if (cmd.type === 'say-update' && state.line && state.line.id === cmd.id) Object.assign(state.line, { text: cmd.text, long: cmd.long })
   sendPanel('stage', cmd)
 }
@@ -548,7 +551,7 @@ const REPLACED = '__replaced'
  * Show a speech bubble. Resolves with the clicked button id, null when it timed out unanswered,
  * or REPLACED when something else took its place. ttl 0 keeps the bubble until it is replaced.
  */
-function say(text, { ttl, buttons, sticky, board: onBoard, ask, long = false } = {}) {
+function say(text, { ttl, buttons, sticky, board: onBoard, ask, long = false, kind } = {}) {
   const full = text
   long = long || (onBoard !== false && boardOn() && needsBoard(text)) // the rest of it is on the board page
   if (onBoard !== false) text = toBoard(text, onBoard || {})
@@ -560,7 +563,8 @@ function say(text, { ttl, buttons, sticky, board: onBoard, ask, long = false } =
   state.bubbleUntil = life ? Date.now() + life : Infinity
   state.askOpen = buttons && buttons.length ? id : null
   // ask: the question in it, all the panel shows while the text before it lies open on the board page.
-  sendPet({ type: 'say', id, text, buttons: buttons || [], ttl: life, long, ...(ask ? { ask } : {}) })
+  // kind: 'passing' (thinking, still waiting) and 'failed' are not lines the panel goes back to.
+  sendPet({ type: 'say', id, text, buttons: buttons || [], ttl: life, long, ...(ask ? { ask } : {}), ...(kind ? { kind } : {}) })
   return new Promise((resolve) => {
     const done = (v) => {
       if (state.askOpen === id) state.askOpen = null
@@ -1309,7 +1313,7 @@ async function chatTurn(job) {
   state.chatRun = true
   state.activity = 'thinking'
   refreshBase()
-  say(T(`嗯……${P.me()}想想。`, 'Hmm… let me think.'), { sticky: true })
+  say(T(`嗯……${P.me()}想想。`, 'Hmm… let me think.'), { sticky: true, kind: 'passing' })
   const chatState = store.get('chat')
   const epoch = state.chatEpoch
   const turn = (state.turn = { id: uid('bd'), title: short(String(job.display || job.text).replace(/\s+/g, ' '), 22), text: '', diffs: [] })
@@ -1321,6 +1325,7 @@ async function chatTurn(job) {
     quiet = null
     const c = await say(T(`还在等回话，已经 ${Math.round(quietAfter / 1000)} 秒了。`, `Still waiting for an answer (${Math.round(quietAfter / 1000)} s).`), {
       sticky: true,
+      kind: 'passing',
       buttons: [{ id: 'wait', label: T('继续等', 'Keep waiting') }, { id: 'stop', label: T('停下', 'Stop') }],
     })
     if (c === 'stop' && state.turn === turn) stopCurrent()
@@ -1411,11 +1416,46 @@ async function chatTurn(job) {
     hush()
     if (!state.chatQueue.length) say(T('好，停下了。', 'OK, stopped.'), { ttl: 2500 })
   } else {
-    addChat('error', res.error || T('出错了', 'Something went wrong'))
-    once('error', 2)
-    say(P.pick(P.LINES.error) + '\n' + short(res.error || '', 120), { ttl: 9000 })
+    // What she had already said stays; a failure that was streamed as if it were her answer does not.
+    const half = liveText(turn.text || '').trim()
+    if (half && !FAILURE_TEXT.test(half) && !String(res.error || '').includes(half.slice(0, 60))) addChat('assistant', half + T('（没说完）', ' (unfinished)'))
+    sayFailed(res.error)
   }
   if (board) board.settle(turn.id) // whatever she wrote while working is no longer "being written"
+}
+
+const FAILURE_TEXT = /^\W*(API Error|Failed to authenticate|Invalid API key|Please run \/login|Credit balance|\d{3} )/i
+/** An answer that failed (403, no network…): said once, then it goes by itself, from the conversation too. */
+async function sayFailed(error) {
+  const ms = state.failedMs || 9000
+  addChat('error', error || T('出错了', 'Something went wrong'))
+  console.error('[chat]', error)
+  once('error', 2)
+  const said = say(P.pick(P.LINES.error) + '\n' + short(error || '', 120), { ttl: ms, kind: 'failed' })
+  const { id } = state.line
+  await Promise.all([said, sleep(ms)]) // longer while the mouse is on it, not shorter when she goes on talking
+  sweepErrors(Date.now())
+  if (!state.line || state.line.id !== id) return
+  state.line = state.lastLine || null
+  sendPanel('stage', { type: 'back', line: stageNow().line })
+}
+/** Failed answers up to `until` leave every conversation: this one, the other cores' and those put away. */
+function sweepErrors(until = Infinity) {
+  const keep = (m) => m.role !== 'error' || m.ts > until
+  const sweep = (c) => {
+    if (!c || !Array.isArray(c.messages) || c.messages.every(keep)) return false
+    c.messages = c.messages.filter(keep)
+    return true
+  }
+  const chat = store.get('chat')
+  if (sweep(chat)) {
+    store.set('chat', chat)
+    broadcast(['chat'])
+  }
+  const chats = store.get('chats') || {}
+  if (Object.values(chats).filter(sweep).length) store.set('chats', chats)
+  const archive = store.get('chatArchive') || []
+  if (archive.filter(sweep).length) store.set('chatArchive', archive)
 }
 
 /** Show a reply with quick-reply buttons for an `ask` action; the picked option goes to onChoose. */
@@ -4441,6 +4481,7 @@ if (!app.requestSingleInstanceLock()) {
       uid: () => uid('af'),
     })
     applyCharacter()
+    sweepErrors() // failures left from a session that ended before they went
     growth = new Growth(store)
     weather = new Weather(() => S().weatherCity)
     // Built from a git checkout (npm run install-app): updates are new commits on its GitHub remote.

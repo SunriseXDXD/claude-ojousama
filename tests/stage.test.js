@@ -83,6 +83,10 @@ assert.match(fs.readFileSync(path.join(root, 'assets/portraits/LICENSE'), 'utf8'
 // ---- faces for lines without an emotion of their own
 for (const [text, face] of [['哼，来了啊。', 'sulk'], ['才、才不是在等你。', 'shy'], ['诶？窗口跑了！', 'surprise'], ['哈哈……抱歉，忍不住。', 'laugh'], ['搞定。', 'thumbsup'], ['加油，还差一点。', 'cheer'], ['……今天辛苦了。', 'worry'], ['今天的光很软。', null], ['', null], ["I-it's not like I was waiting.", 'shy']]) assert.equal(Stage.faceFor(text), face, text)
 
+assert.ok(Stage.choicesFit({ width: 1000, room: 270, count: 3 }) && Stage.choicesFit({ width: 1000, room: 430, count: 4 }))
+assert.ok(!Stage.choicesFit({ width: 560, room: 400, count: 1 }), 'a narrow window: inside the text box, not over her face')
+assert.ok(!Stage.choicesFit({ width: 1000, room: 200, count: 4 }))
+
 // ---- pages: each section of the panel belongs to a menu entry, and what the main process opens exists
 const html = fs.readFileSync(path.join(root, 'src/renderer/panel.html'), 'utf8')
 const js = fs.readFileSync(path.join(root, 'src/renderer/panel.js'), 'utf8')
