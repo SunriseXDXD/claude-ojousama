@@ -58,6 +58,12 @@ This file summarises a long claude.ai session (Nov–Dec 2026) that built most o
   draft (`state.inputDraft`); Esc throws it away.
 - Chat: messages sent while she is busy are stored at once with `queued`; 停止 stops only the current answer; role `note` =
   app remarks, never sent to the model. 新对话 moves the old one to `chatArchive` (30, per core, not transferred).
+- `sights.js` — the two boxes under the text box (`chatScreen` / `chatClipboard`, off by default, not transferred). While
+  ticked, every message the user types (`job.typed` only) takes a picture of the window they use (`windowForChat`: her own
+  panel is in front then, so the last used one) and the clipboard at the moment it is sent. `describe` puts them into the
+  context as data and skips what the session already has (`state.shown`); `labels` = what the user sees under the box and in
+  回想 (`message.with`). 看屏幕 set to 关闭, a pause and the never-look list win over the box; `senses.isSecret` and the
+  password managers' formats keep passwords out. Electron 44's clipboard is async and has no `readImage`.
 - `transfer.js` — moving to another computer (panel → 羁绊 → 她记得的 → 导出/导入记忆). `mergeData(local, incoming)` is pure and
   idempotent (max, not sum); reads an export file or a raw `pet-data.json`. New store keys are not carried over unless
   added there. Never let paths, `permission`, `rules` or model settings through; artifact ids are validated (file names).
@@ -109,6 +115,7 @@ This file summarises a long claude.ai session (Nov–Dec 2026) that built most o
 - The panel shows high-resolution art and no pixel font (the user found pixels too coarse there); the desktop pet stays pixel art.
 - The panel stays simple: her, one text box, one menu. New features go into an existing page, not a new menu entry.
 - She talks like a person, not a narrator or a to-do reminder, and explains like a patient teacher (see TALK / TEACH).
+- Under the input there are two checkboxes, 看屏幕 and 看剪贴板: while ticked, chat takes both into account.
 - README puts installation first; sprite customisation is documented under 🎨 自定义她的形象.
 
 ## Sprites pipeline (tools/)

@@ -13,7 +13,7 @@
     const msgs = (chat && chat.messages) || []
     const first = msgs[0] || {}
     const last = msgs[msgs.length - 1] || {}
-    return [backend, msgs.length, first.ts, last.ts, last.role, String(last.text || '').length, msgs.filter((m) => m.queued).length].join('|')
+    return [backend, msgs.length, first.ts, last.ts, last.role, String(last.text || '').length, msgs.filter((m) => m.queued).length, msgs.filter((m) => m.with).length].join('|')
   }
 
   return { chatKey }

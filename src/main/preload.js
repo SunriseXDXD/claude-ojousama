@@ -33,6 +33,7 @@ const INVOKE = [
   'panel:portrait',
   'panel:tone',
   'chat:send',
+  'chat:with',
   'chat:new',
   'chat:cancel',
   'chat:archive-open',

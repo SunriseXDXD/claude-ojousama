@@ -32,6 +32,12 @@
         <button type="submit" id="chat-send" class="primary">说</button>
       </form>
 
+      <div id="with" role="group" aria-label="聊天时给她参考">
+        <label title="每条消息都附上你正在用的窗口的截图，会多用一些额度"><input type="checkbox" id="with-screen" />看屏幕</label>
+        <label title="每条消息都附上你复制的文字或图片；像密码的不会给她"><input type="checkbox" id="with-clipboard" />看剪贴板</label>
+        <span id="with-note"></span>
+      </div>
+
       <nav id="menu" class="glass" aria-label="菜单">
         <button type="button" data-menu="log">回想</button>
         <button type="button" data-menu="notes">手帐</button>

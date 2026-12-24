@@ -91,6 +91,20 @@ function errorSignature(line) {
     .slice(0, 80)
 }
 
+/** Wallet recovery phrases: 12-24 plain lowercase words and nothing else. */
+function isPhrase(t) {
+  const words = t.split(/\s+/)
+  return words.length >= 12 && words.length <= 24 && words.every((w) => /^[a-z]{3,8}$/.test(w))
+}
+const KEYS = /-----BEGIN [A-Z ]*PRIVATE KEY|\b(sk-[\w-]{16,}|gh[pousr]_\w{20,}|github_pat_\w{20,}|AKIA[0-9A-Z]{16}|xox[abprs]-[\w-]{10,}|AIza[\w-]{30,}|eyJ[\w-]{10,}\.[\w-]{10,}\.[\w-]{10,})/
+/** A password, key or recovery phrase itself. Text that only mentions one (code with a `token` in it) is fine. */
+function isSecret(text) {
+  const t = String(text || '').trim()
+  if (KEYS.test(t) || isPhrase(t)) return true
+  if (/\s/.test(t) || t.length < 8 || t.length > 128 || /[^\x21-\x7e]/.test(t) || /^[a-z]+:\/\/|^www\.|^[\w.+-]+@[\w-]+(\.[\w-]+)+$|[\\/]/i.test(t)) return false
+  return /\d/.test(t) && [/[a-z]/, /[A-Z]/, /[^A-Za-z0-9]/].filter((r) => r.test(t)).length >= 2
+}
+
 const SECRET_HINT = /(password|passwd|pwd|token|secret|api[_-]?key|sk-[a-z0-9]|bearer|private key|BEGIN [A-Z ]*KEY)/i
 
 /**
@@ -106,9 +120,7 @@ function classifyClip(text) {
   if (!isZh() && cjk > 0.3 && !findError(t)) return 'english' // Chinese needs no spaces between words
   if (!/\s/.test(t)) return null // tokens, keys, single words, bare URLs
   if (/^https?:\/\/\S+$/.test(t)) return null
-  // Wallet recovery phrases: 12-24 plain lowercase words and nothing else.
-  const plain = t.split(/\s+/)
-  if (plain.length >= 12 && plain.length <= 24 && plain.every((w) => /^[a-z]{3,8}$/.test(w))) return null
+  if (isPhrase(t)) return null
   if (findError(t)) return 'error'
   const lines = t.split(/\r?\n/)
   const symbols = (t.match(/[{}();=<>[\]]/g) || []).length
@@ -140,5 +152,6 @@ module.exports = {
   findError,
   errorSignature,
   classifyClip,
+  isSecret,
   musicTitle,
 }

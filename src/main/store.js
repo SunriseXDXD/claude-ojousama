@@ -45,6 +45,8 @@ const DEFAULTS = {
     hideOnFullscreen: true,
     showOverFullscreen: false, // stay visible above fullscreen games/videos (overrides hideOnFullscreen)
     clipboardWatch: true,
+    chatScreen: false, // the box under the text box: what you say to her goes with a picture of the window you are using
+    chatClipboard: false, // and what you copied
     focusGuard: true,
     climbWindows: true,
     idleActions: true,

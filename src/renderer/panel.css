@@ -195,7 +195,7 @@ body {
   position: absolute;
   left: 26px;
   right: 26px;
-  bottom: 84px;
+  bottom: 110px;
   display: flex;
   flex-direction: column;
   min-height: 146px;
@@ -303,7 +303,7 @@ body {
 #say,
 #menu {
   position: absolute;
-  bottom: 22px;
+  bottom: 48px;
   height: 48px;
   --rim: 14px;
   border-radius: 24px;
@@ -381,6 +381,56 @@ body {
 :lang(en) #menu button {
   font-size: 15px;
   letter-spacing: 0;
+}
+
+/* What she may refer to while you chat: a quiet line under the row you type in */
+#with {
+  position: absolute;
+  left: 26px;
+  bottom: 12px;
+  max-width: calc(100% - 52px);
+  height: 26px;
+  display: flex;
+  align-items: center;
+  gap: 16px;
+  padding: 0 14px 0 12px;
+  border-radius: 13px;
+  background: var(--fill-dense);
+  font-size: 13px;
+  line-height: 26px;
+  white-space: nowrap;
+}
+#with label {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  margin: 0;
+  cursor: pointer;
+}
+#with input {
+  width: 14px;
+  height: 14px;
+  margin: 0;
+}
+#with input:disabled,
+#with label:has(input:disabled) {
+  cursor: default;
+  opacity: 0.55;
+}
+#with-note {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  color: var(--muted);
+  font-size: 12px;
+}
+#with-note:empty {
+  display: none;
+}
+.msg .with {
+  display: block;
+  margin-top: 4px;
+  font-size: 12px;
+  color: var(--muted);
 }
 
 /* Choices, stacked beside her */
@@ -503,7 +553,7 @@ body {
 .paged #talk {
   left: calc(100% - var(--side) + 14px);
   right: 18px;
-  bottom: 134px;
+  bottom: 160px;
   padding: 26px 20px 12px;
 }
 .paged #line {
@@ -515,9 +565,15 @@ body {
 .paged #say {
   left: calc(100% - var(--side) + 14px);
   right: 18px;
-  bottom: 76px;
+  bottom: 106px;
+}
+.paged #with {
+  left: calc(100% - var(--side) + 14px);
+  right: 18px;
+  bottom: 75px;
 }
 .paged #menu {
+  bottom: 22px;
   right: 18px;
   width: calc(var(--side) - 32px);
 }
@@ -568,6 +624,7 @@ body {
 }
 .bare #talk,
 .bare #say,
+.bare #with,
 .bare #menu,
 .bare #choices {
   visibility: hidden;
@@ -577,14 +634,18 @@ body {
 @media (max-width: 860px) {
   #say {
     right: 26px;
-    bottom: 80px;
+    bottom: 106px;
+  }
+  #with {
+    bottom: 75px;
   }
   #menu {
     left: 26px;
+    bottom: 22px;
     width: auto;
   }
   #talk {
-    bottom: 142px;
+    bottom: 168px;
   }
   .paged #actor,
   .paged #stage {

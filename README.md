@@ -353,6 +353,8 @@ Crisp chibi pixel art like the pose sheet, solid flat magenta (#FF00FF) backgrou
 |---|---|
 | 点文本框 | 这句话直接显示完 |
 | 点选项，或按 1~4 | 回答她的问题 |
+| 勾「看屏幕」 | 之后每条消息都附上你正在用的窗口的截图，直接问「这个报错怎么回事」就行 |
+| 勾「看剪贴板」 | 之后每条消息都附上你复制的文字或图片 |
 | 滚轮往上 | 打开「回想」，看之前说过的话 |
 | 右键 | 收起文本框只看画面，大小姐会换成一整张 CG（白天、黄昏、夜里各一张）；再点一下回来 |
 | Esc | 收起左边打开的页面 |
@@ -381,6 +383,7 @@ Crisp chibi pixel art like the pose sheet, solid flat magenta (#FF00FF) backgrou
 ## 🔒 隐私与安全
 
 - 看屏幕时，**当前窗口的截图和 OCR 文字会发送给 Claude Code 所用的模型服务（Anthropic，或你在 Claude Code 里配置的服务）**。不想让她看，可以把「看你的屏幕」设为关闭或「先问我」，或者在菜单里选「1 小时内别看我屏幕」。
+- 输入框下面的「看屏幕」「看剪贴板」默认不勾。勾上后，你每发一条消息就带上一次；旁边的小字写着这次实际给了什么。排除名单里的窗口不截；像密码、密钥的剪贴板内容不给她。画面和内容没变就不重复发。
 - 自动看屏时，排除名单里的窗口不截图；她在看的时候会显示 👀 提示。
 - 截图是临时文件，用完立即删除，退出时也会全部清理。Claude Code 会按自己的方式保存会话记录（`~/.claude/projects`）；删除桌宠临时文件不等于删除这些记录。
 - 屏幕和文件里的文字只被当作数据，不当作指令。她提出的帮忙要你点「好呀」才会执行，而且只做气泡里写的那件事。
@@ -441,6 +444,7 @@ src/main/
   growth.js          记忆（检索、去重）、整理结果校验、经验值与解锁、帮忙偏好统计
   screen.js          截图、OCR、窗口列表、临时文件清理      screen-helper.ps1  窗口与 OCR 小助手
   senses.js          屏蔽名单、会议、报错、剪贴板等判断（纯函数，有单测）
+  sights.js          聊天时附上的屏幕和剪贴板：读取、写进提示词、告诉你给了什么
   agents.js          AI 内核登记表：Claude Code / Codex / DeepSeek Harness，各自对应哪个角色
   claude.js          Claude Code 桥接：查找 CLI、按权限组装参数、stream-json 事件流、续聊与取消
   codex.js           Codex 桥接：codex app-server 的 JSON-RPC、线程与续聊、文件修改转 diff

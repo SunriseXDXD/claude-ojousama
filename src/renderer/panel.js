@@ -358,6 +358,7 @@ function renderChat() {
       box.append(div)
       continue
     }
+    if (m.with) div.append(el('small', { class: 'with' }, m.with.join(T('，', ', '))))
     const time = el('time', {}, m.queued ? T('排队中，等她说完就轮到', 'Queued: next after this answer') : fmt(m.ts))
     if (m.role !== 'user') time.append(replayButton('chat:replay', m.ts, T('让她再说一遍', 'Have her say it again')))
     div.append(time)
@@ -723,6 +724,20 @@ function renderSettings() {
   renderScreenCapabilities()
 }
 
+/** The two boxes under your line, and what really went along with the last thing you said. */
+function renderWith() {
+  const { screen, clipboard } = snap.chatWith || {}
+  const c = snap.screenCapabilities || {}
+  const label = $('#with-screen').parentNode
+  label.dataset.title ??= label.title
+  label.title = c.foreground ? label.dataset.title : c.reason || T('这台电脑上看不了屏幕', "Your screen can't be seen on this computer")
+  $('#with-screen').checked = !!screen
+  $('#with-screen').disabled = !c.foreground
+  $('#with-clipboard').checked = !!clipboard
+  const last = snap.chat.messages.filter((m) => m.role === 'user' && !m.queued).pop()
+  $('#with-note').textContent = (screen || clipboard) && last && last.with ? last.with.join(T('，', ', ')) : ''
+}
+
 function render() {
   if (!snap) return
   setLight()
@@ -731,6 +746,7 @@ function render() {
   $('#status').textContent = snap.busy ? T('正在想…', 'Thinking…') : snap.backendFound === false ? T('没找到 AI 内核，去「设置」里看看', 'AI core not found: see Settings') : ''
   $('#status').classList.toggle('busy', snap.busy || snap.backendFound === false)
   $('#chat-cancel').hidden = !snap.busy
+  renderWith()
   $('#chat-input').placeholder = T(`对${snap.characterName.split(' ').pop()}说点什么…`, 'Say something to her…')
   renderBond()
   renderChat()
@@ -788,6 +804,7 @@ $('#chat-input').addEventListener('keydown', (e) => {
     sendChat()
   }
 })
+for (const what of ['screen', 'clipboard']) $('#with-' + what).addEventListener('change', (e) => pet.invoke('chat:with', { what, on: e.target.checked }))
 $('#chat-cancel').addEventListener('click', () => pet.invoke('chat:cancel'))
 $('#chat-new').addEventListener('click', () => {
   shownChat = null

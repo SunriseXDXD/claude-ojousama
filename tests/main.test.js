@@ -14,7 +14,7 @@ const os = require('os')
 const file = path.resolve(__dirname, '../src/main/main.js')
 const source = fs.readFileSync(file, 'utf8')
 const localRequire = createRequire(file)
-const runs = [], dialogs = []
+const runs = [], dialogs = [], removed = []
 let lastWindow
 class FakeWindow extends EventEmitter {
   constructor(options) { super(); this.options=options; this.webContents={send(){},on(){}}; this.visible=true; lastWindow=this }
@@ -46,7 +46,8 @@ const electron = {
   app: { commandLine: { appendSwitch() {} }, setAppUserModelId() {}, requestSingleInstanceLock: () => false, quit() {}, getPath: () => __dirname },
   powerMonitor: { getSystemIdleTime: () => 0 },
   BrowserWindow: FakeWindow,
-  screen: { getPrimaryDisplay:()=>({workArea:{x:0,y:0,width:1600,height:900}}),getDisplayNearestPoint:()=>({workArea:{x:0,y:0,width:1600,height:900}}) },
+  clipboard: { has: async () => false, readText: async () => electron.pick.clip || '', read: async () => [] },
+  screen: { getDisplayMatching: () => ({ id: 1, scaleFactor: 1 }), getPrimaryDisplay:()=>({workArea:{x:0,y:0,width:1600,height:900}}),getDisplayNearestPoint:()=>({workArea:{x:0,y:0,width:1600,height:900}}) },
   Menu: { buildFromTemplate:items=>items },
   dialog: { showSaveDialog: async () => electron.pick.save, showOpenDialog: async () => electron.pick.open, showMessageBox: async (_window, options) => { dialogs.push(options); return { response: 0 } } },
 }
@@ -61,7 +62,7 @@ const context = {
       const BACKENDS = { ...real.BACKENDS, claude }
       return { ...real, BACKENDS, backendOf: (s) => BACKENDS[s && s.backend] || claude }
     }
-    if (name === './screen') return { ScreenSense: class { static remove() {} } }
+    if (name === './screen') return { ScreenSense: class { static remove(f) { removed.push(f) } } }
     return localRequire(name)
   },
   process: { platform: process.platform, env: {}, on() {} },
@@ -78,6 +79,7 @@ globalThis.testMain = {
   setArtifacts(a) { artifacts = a },
   state, controller, currentBase, heldEmotion, holdEmotion, endHeld, reactionFor, runActions, say, hush, handleChatEvent, toBoard, replayMessage, replayActivity, reactToGlance, presentAsk, stageNow, remark,
   setPanel(w) { panelWin = w },
+  setChatWith, setSense(x) { const old = screenSense; screenSense = x; return old }, setBrain(b) { brain = b },
   setBoard(b) { board = b },
   holdBubble, bubbleTick, startPomodoro, stopPomodoro, pomoTick, onDisplayChange, refreshBase,
   setPet(w, m) { petWin = w; motion = m }, setUpdater(u) { updater = u }, petSize,
@@ -739,6 +741,91 @@ main.initialize(data, sense)
     assert.equal(main.stageNow().line.buttons.length, 0)
     main.setPanel(null)
     main.setBoard(null)
+  }
+  // ---- the two boxes under the text box: the screen and the clipboard go along with what you type
+  {
+    const settle = async () => { while (main.state.pumping) await new Promise((r) => setTimeout(r, 5)) }
+    const tell = async (text, opts = { typed: true }) => (main.chat(text, opts), await settle(), runs.at(-1).options)
+    const mine = () => data.chat.messages.filter((m) => m.role === 'user').at(-1)
+    const win = (hwnd, title, process, own = false) => ({ hwnd, title, process, own, shell: false, bounds: { x: 0, y: 0, width: 800, height: 600 } })
+    const shot = path.join(os.tmpdir(), `sights-test-${process.pid}.jpg`)
+    let picture = 'one', captured = null, late = null
+    const sense = main.setSense({
+      capabilities: () => ({ foreground: true }),
+      foreground: async () => win(1, 'panel', 'ClaudeOjousama', true),
+      windows: async () => [win(1, 'panel', 'ClaudeOjousama', true), win(2, 'Notes', 'notepad'), win(3, '线代笔记', 'chrome'), win(4, 'Alice', 'WeChat')],
+      captureWindow: async (info) => ((captured = info.hwnd), late && (await late), picture),
+      saveForModel: (img) => (fs.writeFileSync(shot, img), { file: shot }),
+      ocr: async () => '特征值',
+    })
+    main.setBrain({ lastUser: { info: win(3, '旧标题', 'chrome'), at: 0 } })
+    data.chat = { sessionId: null, messages: [] }
+    data.pet.screenPauseUntil = 0
+    main.setSettings({ rules: { screen: 'auto' }, screenBlock: ['wechat'] })
+    electron.pick.clip = 'Av = λv'
+    let o = await tell('这一步怎么来的')
+    assert.deepEqual([o.images.length, mine().with], [0, undefined], 'both boxes empty: nothing goes along')
+    await main.setChatWith('screen', true)
+    await main.setChatWith('clipboard', true)
+    assert.deepEqual({ ...main.snapshot().chatWith }, { screen: true, clipboard: true })
+    o = await tell('这一步怎么来的')
+    assert.equal(captured, 3, 'the window used last, not the one that happens to lie behind the panel')
+    assert.deepEqual([...o.images], [shot])
+    assert.match(o.prompt, /线代笔记[\s\S]*特征值[\s\S]*Av = λv[\s\S]*<\/pet-context>\n\n这一步怎么来的$/)
+    assert.equal(mine().with.join('，'), '屏幕：Chrome，剪贴板：7 字')
+    assert.ok(removed.includes(shot), 'the picture does not stay on disk')
+    o = await tell('那下一步呢')
+    assert.equal(o.images.length, 0, 'the same picture and text are not sent twice')
+    assert.ok(!o.prompt.includes('Av = λv'))
+    picture = 'two'
+    assert.equal((await tell('现在呢')).images.length, 1)
+    // The session is gone: the new one gets everything again.
+    const n = runs.length
+    FakeRun.nextResult = { ok: false, error: 'No conversation found with session ID: test-thread' }
+    main.chat('还在吗', { typed: true })
+    while (runs.length === n) await new Promise((r) => setTimeout(r, 1))
+    FakeRun.nextResult = null
+    await settle()
+    assert.deepEqual(runs.slice(n).map((r) => r.options.images.length), [0, 1])
+    assert.ok(runs.at(-1).options.prompt.includes('Av = λv'))
+    // Buttons and actions are not what you typed.
+    picture = 'three'
+    assert.equal((await tell('翻译一下', {})).images.length, 0)
+    // A window she never looks at.
+    main.setBrain({ lastUser: { info: win(4, 'Alice', 'WeChat'), at: 0 } })
+    electron.pick.clip = 'Tr0ub4dor&3'
+    o = await tell('看看这个')
+    assert.equal(o.images.length, 0)
+    assert.ok(!o.prompt.includes('Alice') && !o.prompt.includes('Tr0ub4dor'))
+    assert.match(mine().with.join('，'), /从不看[\s\S]*像是密码/)
+    // Stop while the picture is being taken: no run starts.
+    main.setBrain(null)
+    let go
+    late = new Promise((r) => (go = r))
+    const before = runs.length
+    main.chat('等等', { typed: true })
+    await new Promise((r) => setTimeout(r, 5))
+    main.stopCurrent()
+    go()
+    late = null
+    await settle()
+    assert.equal(runs.length, before)
+    assert.equal(data.chat.messages.at(-1).role, 'note')
+    // Looking is off in Settings: the box alone does not turn it on, a yes does.
+    main.setSettings({ chatScreen: false, rules: { screen: 'off' } })
+    const answer = async (id) => {
+      const asked = main.setChatWith('screen', true)
+      await new Promise((r) => setTimeout(r, 5))
+      main.state.pendingSay.get(main.state.askOpen)(id)
+      await asked
+    }
+    await answer('no')
+    assert.deepEqual([data.settings.rules.screen, !!data.settings.chatScreen], ['off', false])
+    await answer('yes')
+    assert.deepEqual([data.settings.rules.screen, data.settings.chatScreen], ['ask', true])
+    main.setSettings({ chatScreen: false, chatClipboard: false })
+    main.setSense(sense)
+    fs.rmSync(shot, { force: true })
   }
   console.log('PASS main Claude backend, manual-image, capability, held-feeling, blackboard, artifacts, per-core chat and desktop-mode integration')
 })().catch(error => { console.error(error); process.exitCode=1 })

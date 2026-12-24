@@ -21,6 +21,7 @@ const fs = require('fs')
 const fsp = fs.promises
 const os = require('os')
 const path = require('path')
+const crypto = require('crypto')
 const { pathToFileURL } = require('url')
 const { Store, DEFAULT_RULES } = require('./store')
 const { BACKENDS, backendOf } = require('./agents')
@@ -37,6 +38,7 @@ const G = require('./goals')
 const { ScreenSense } = require('./screen')
 const { Brain } = require('./brain')
 const senses = require('./senses')
+const Sights = require('./sights')
 const { Growth } = require('./growth')
 const { exportData, parseImport, mergeData, backupFile } = require('./transfer')
 const { Agenda } = require('./agenda')
@@ -138,6 +140,7 @@ function logActivity(kind, text, extra = null) {
 
 const state = {
   seen: [], // recent screen looks, for the chat (in memory only)
+  shown: null, // what the chat's session already got through the two boxes: { session, screen, clip }
   startedAt: Date.now(),
   rects: [],
   interactive: false,
@@ -1194,6 +1197,80 @@ function runToEnd(run, onEvent) {
   })
 }
 
+// ---------------------------------------------------------------- the two boxes under the text box
+
+/** May her answers use the screen right now: the box is ticked, and looking is neither off nor paused. */
+const chatScreenOn = () => !!S().chatScreen && rule('screen') !== 'off' && Date.now() >= (store.get('pet').screenPauseUntil || 0)
+
+/** The window you are working in while you talk to her: her own panel is in front then, so usually the one you used last. */
+async function windowForChat() {
+  const front = await screenSense.foreground().catch(() => null)
+  if (front && !front.own && !front.shell && !front.minimized) return front
+  const open = (await screenSense.windows().catch(() => [])).filter((w) => !w.own && !w.shell)
+  const last = brain && brain.lastUser && brain.lastUser.info
+  const w = (last && open.find((x) => x.hwnd === last.hwnd)) || open[0]
+  return w ? { ...w, display: screen.getDisplayMatching(w.bounds) } : null
+}
+async function lookForChat() {
+  const info = await windowForChat()
+  if (!info) return { why: T('没找到你在用的窗口', "couldn't find the window you are using") }
+  if (!screenAllowed(info)) return { why: T('这个窗口在「从不看」的名单里', 'this window is on the never-look list') }
+  try {
+    const img = await screenSense.captureWindow(info)
+    const shot = screenSense.saveForModel(img)
+    const ocr = await Promise.race([screenSense.ocr(img, 'auto').catch(() => ''), sleep(2500).then(() => '')])
+    return { app: appLabel(info), name: appName(info.process), file: shot.file, key: fileKey(shot.file), ocr }
+  } catch (e) {
+    return { why: short(e.message, 40) }
+  }
+}
+const fileKey = (file) => crypto.createHash('sha1').update(fs.readFileSync(file)).digest('hex')
+function keepClipImage(buffer) {
+  const img = nativeImage.createFromBuffer(buffer)
+  if (img.isEmpty()) return null
+  const { file } = screenSense.saveForModel(img)
+  return { file, key: fileKey(file) }
+}
+/** What goes along with the message being sent, or null when no box is ticked. Never throws, never holds her up for long. */
+function takeSights() {
+  const [look, clip] = [chatScreenOn(), !!S().chatClipboard]
+  if (!look && !clip) return null
+  const within = (work, late) => Promise.race([work.catch((e) => (console.warn('[sights]', e.message), late)), sleep(8000).then(() => late)])
+  return Promise.all([
+    look ? within(lookForChat(), { why: T('截图太慢，没等到', 'the picture took too long') }) : null,
+    clip ? within(Sights.readClip({ clipboard, saveImage: keepClipImage, isSecret: senses.isSecret }), { kind: 'failed' }) : null,
+  ]).then(([s, c]) => ({ screen: s, clip: c }))
+}
+/** Under your message: what she got with it. */
+function noteSights(message, list) {
+  if (!message || !list.length) return
+  message.with = list
+  store.set('chat', store.get('chat'))
+  broadcast(['chat'])
+}
+/** A box was ticked or cleared. Looking that is off or paused is only turned on again when you say so. */
+async function setChatWith(what, on) {
+  if (what === 'clipboard') return setSettings({ chatClipboard: !!on })
+  if (what !== 'screen') return
+  if (!on) return setSettings({ chatScreen: false })
+  const off = rule('screen') === 'off'
+  if (off || Date.now() < (store.get('pet').screenPauseUntil || 0)) {
+    broadcast() // the box shows what is true until you answer
+    const c = await say(off ? T(`看屏幕在设置里关着。要打开吗？打开以后，${P.me()}平时想看都会先问你。`, 'Screen looks are off in Settings. Turn them on? Outside the chat I will still ask before every look.') : T('你让我先别看屏幕，时间还没到。现在恢复吗？', "You asked me not to look for a while, and it isn't over yet. Resume now?"), {
+      ttl: 30000,
+      buttons: [{ id: 'yes', label: off ? T('打开', 'Turn on') : T('恢复', 'Resume') }, { id: 'no', label: T('先不用', 'Not now') }],
+    })
+    if (c !== 'yes') return
+    if (off) setSettings({ rules: { screen: 'ask' } })
+    else {
+      store.patch('pet', { screenPauseUntil: 0 })
+      refreshMenus()
+    }
+  }
+  setSettings({ chatScreen: true })
+  if (screenPermissionMissing()) await requestScreenPermission()
+}
+
 /** typed: the user wrote this message themself (only those teach her about the user in reflection). */
 function addChat(role, text, typed = false, extra = null) {
   const chat = store.get('chat')
@@ -1213,6 +1290,7 @@ function takeTurn(job) {
   chat.messages.push({ ...m, ts: Date.now() })
   store.set('chat', chat)
   broadcast(['chat'])
+  return chat.messages.at(-1)
 }
 
 function setActivity(a) {
@@ -1289,6 +1367,7 @@ function handleChatEvent(evt) {
 
 function chat(text, opts = {}) {
   const job = { text, ...opts }
+  if (job.typed) job.sights = takeSights() // as it is when you send it, not when its turn comes
   state.chatQueue.push(job)
   if (state.pumping) {
     job.message = addChat('user', job.display || text, !!job.typed, { queued: true }) // in the chat at once, not only when its turn comes
@@ -1309,8 +1388,9 @@ async function pumpChat() {
 
 async function chatTurn(job) {
   const started = Date.now()
-  takeTurn(job)
-  state.chatRun = true
+  const mine = takeTurn(job)
+  // Until the core runs there is nothing to kill: a stop pressed while she looks is remembered.
+  const gate = (state.chatRun = { stopped: false, kill() { this.stopped = true } })
   state.activity = 'thinking'
   refreshBase()
   say(T(`嗯……${P.me()}想想。`, 'Hmm… let me think.'), { sticky: true, kind: 'passing' })
@@ -1338,20 +1418,30 @@ async function chatTurn(job) {
     }
     handleChatEvent(evt)
   }
+  const sights = (await job.sights) || {}
+  const shown = (sessionId) => (sessionId && state.shown && state.shown.session === sessionId ? state.shown : {})
+  let given = { keys: {} }
+  const ask = (sessionId) => {
+    given = Sights.describe(sights, { prior: shown(sessionId), shift: seen.images.length })
+    const prompt = contextFor([seen.text, given.text].filter(Boolean).join('\n') || null, job.text) + '\n\n' + job.text
+    return (state.chatRun = startRun({ prompt, sessionId, images: [...seen.images, ...given.images] }))
+  }
+  if (epoch === state.chatEpoch) noteSights(mine, Sights.labels(sights))
   try {
-    const prompt = contextFor(seen.text || null, job.text) + '\n\n' + job.text
-    let run = startRun({ prompt, sessionId: chatState.sessionId, images: seen.images })
-    state.chatRun = run
-    res = await runToEnd(run, listen)
-    if (!res.ok && chatState.sessionId && staleSession(res.error) && !run.killed) {
-      store.patch('chat', { sessionId: null })
-      run = startRun({ prompt, sessionId: null, images: seen.images })
-      state.chatRun = run
+    if (gate.stopped) res = { ok: false, cancelled: true, final: '' }
+    else {
+      const run = ask(chatState.sessionId)
       res = await runToEnd(run, listen)
+      if (!res.ok && chatState.sessionId && staleSession(res.error) && !run.killed) {
+        store.patch('chat', { sessionId: null })
+        res = await runToEnd(ask(null), listen)
+      }
     }
   } catch (e) {
     res = { ok: false, error: e.message }
   }
+  for (const x of [sights.screen, sights.clip]) if (x && x.file) ScreenSense.remove(x.file)
+  if (res.ok && res.sessionId) state.shown = { ...shown(chatState.sessionId), ...given.keys, session: res.sessionId }
   clearTimeout(quiet)
   chip(null)
   settleLive()
@@ -3656,6 +3746,7 @@ function snapshot() {
     backendFound: !!ensureAgent(),
     backendPath: ensureAgent() ? ensureAgent().displayPath || ensureAgent().exe : '',
     screenCapabilities: screenSense ? screenSense.capabilities() : null,
+    chatWith: { screen: chatScreenOn(), clipboard: !!S().chatClipboard },
     stocks: stocks ? stocks.status(Date.now(), stockTimes()) : null,
   }
 }
@@ -4185,6 +4276,7 @@ function wireIpc() {
     if (process.platform !== 'darwin' && panelWin && !panelWin.isDestroyed()) panelWin.setTitleBarOverlay(panelButtons(!!dark))
   })
   ipcMain.handle('chat:send', (_e, text) => handleInput(text))
+  ipcMain.handle('chat:with', (_e, { what, on } = {}) => void setChatWith(what, !!on))
   ipcMain.handle('chat:new', () => newSession())
   ipcMain.handle('chat:cancel', () => stopCurrent())
   ipcMain.handle('chat:archive-open', (_e, id) => openArchive(id))
