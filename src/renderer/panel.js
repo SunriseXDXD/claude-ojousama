@@ -1,5 +1,5 @@
 'use strict'
-/* global pet, ChatView, Markdown */
+/* global pet, ChatView, Markdown, Glass, Scene, Portrait, Stage */
 const $ = (s) => document.querySelector(s)
 const $$ = (s) => [...document.querySelectorAll(s)]
 let snap = null
@@ -59,24 +59,242 @@ function el(tag, attrs = {}, ...children) {
   return e
 }
 
-// ------------------------------------------------------------ tabs
+// ------------------------------------------------------------ pages
+
+// Five menu entries; what used to be nine tabs lives inside them. The names are also what the main process and
+// links use (panel:tab): "chat" is the scene itself, "artifacts:<id>" opens that artifact.
+const PAGES = {
+  log: { title: T('回想', 'Backlog'), tabs: { chat: '' } },
+  notes: { title: T('手帐', 'Planner'), tabs: { todos: T('待办', 'To-dos'), goals: T('目标', 'Goals'), tasks: T('后台任务', 'Tasks'), stocks: T('美股', 'Stocks') } },
+  artifacts: { title: T('作品', 'Artifacts'), tabs: { artifacts: '' } },
+  bond: { title: T('羁绊', 'Bond'), tabs: { growth: T('一起走过的', 'Together'), memory: T('她记得的', 'Memories'), activity: T('她做过的', 'Activity') } },
+  settings: { title: T('设置', 'Settings'), tabs: { basic: T('基本', 'General'), core: T('AI 内核', 'AI core'), company: T('陪伴', 'Behaviour'), screen: T('看屏幕', 'Screen'), rules: T('权限', 'Permissions') } },
+  lesson: { title: T('黑板', 'Blackboard'), tabs: { lesson: '' } },
+}
+const lastTab = {} // page -> the tab it was left on
+let page = null // the drawer that is open
 
 function showTab(name) {
-  // "artifacts:<id>" opens that artifact.
   const [tab, arg] = String(name || 'chat').split(':')
   if (tab === 'artifacts' && arg) artSelected = arg
-  name = tab
-  $$('nav button').forEach((b) => b.classList.toggle('active', b.dataset.tab === name))
-  $$('.tab').forEach((t) => t.classList.toggle('active', t.id === 'tab-' + name))
-  if (name === 'chat') setTimeout(() => $('#chat-input').focus(), 30)
-  if (name === 'stocks') refreshStocks(true)
-  if (name === 'artifacts' && snap) renderArtifacts(true)
+  if (tab === 'chat') return openPage(null)
+  if (PAGES[tab]) return openPage(tab)
+  const home = Object.keys(PAGES).find((p) => tab in PAGES[p].tabs)
+  openPage(home || null, tab)
 }
-$$('nav button').forEach((b) => b.addEventListener('click', () => showTab(b.dataset.tab)))
+/** Open a drawer beside her (null = just her). */
+function openPage(name, tab) {
+  if (page === 'lesson' && name !== 'lesson') lessonClosed = lesson && lesson.id
+  page = name
+  document.body.classList.toggle('paged', !!name)
+  $('#drawer').hidden = !name
+  $('#open-lesson').hidden = !(said && said.long) || name === 'lesson'
+  drawChoices()
+  stand()
+  actor.teach(name === 'lesson')
+  $$('#menu button').forEach((b) => b.classList.toggle('active', b.dataset.menu === name))
+  if (!name) return void setTimeout(() => $('#chat-input').focus(), 30)
+  const { title, tabs } = PAGES[name]
+  const names = Object.keys(tabs)
+  tab = tab && tab in tabs ? tab : lastTab[name] || names[0]
+  lastTab[name] = tab
+  $('#drawer-title').textContent = title
+  const bar = $('#subtabs')
+  bar.replaceChildren(...(names.length > 1 ? names.map((t) => el('button', { type: 'button', class: t === tab ? 'active' : '', 'aria-pressed': String(t === tab), onclick: () => openPage(name, t) }, tabs[t])) : []))
+  const section = name === 'settings' ? 'settings' : tab
+  $$('.tab').forEach((t) => t.classList.toggle('active', t.id === 'tab-' + section))
+  $$('.group').forEach((g) => g.classList.toggle('on', g.dataset.group === tab))
+  if (name === 'log') $('#messages').scrollTop = $('#messages').scrollHeight
+  if (tab === 'stocks') refreshStocks(true)
+  if (tab === 'artifacts' && snap) renderArtifacts(true)
+}
+$$('#menu button').forEach((b) => b.addEventListener('click', () => (page === b.dataset.menu ? openPage(null) : openPage(b.dataset.menu))))
+$('#drawer-close').addEventListener('click', () => openPage(null))
 pet.on('panel:tab', showTab)
+
+// ------------------------------------------------------------ the scene
+
+const scene = new Scene($('#scene'), $('#cg'), $('#air'))
+const portrait = new Portrait($('#actor'))
+const actor = new Stage.Actor(portrait)
+const line = new Stage.Line($('#line'), $('#talk'), { onLetter: (ch) => portrait.letter(ch) })
+let dressed = '' // whose pictures the actor has
+let said = null // the bubble shown in the box: { id, buttons }
+let lesson = null // the long answer on the board page: { id, title, text }
+let lessonClosed = null // the user closed this one: it does not open by itself again
+let asked = '' // what the user said that she is answering
+let faced = null // the line whose words already showed on her face
+let faceOf = null // the line she still makes that face for
+
+/** The light in the scene decides whether the glass is light or dark. */
+function setLight() {
+  if (!snap) return
+  const phase = Scene.phaseOf(new Date().getHours())
+  scene.show(snap.character, phase)
+  portrait.light(phase)
+  const dark = phase === 'dusk' || phase === 'night'
+  document.body.dataset.char = snap.character
+  if (document.body.dataset.tone === (dark ? 'dark' : 'light')) return
+  document.body.dataset.tone = dark ? 'dark' : 'light'
+  pet.invoke('panel:tone', dark)
+}
+setInterval(setLight, 60000)
+window.addEventListener('resize', stand)
+window.addEventListener('mousemove', (e) => {
+  const [x, y] = [(e.clientX / innerWidth) * 2 - 1, (e.clientY / innerHeight) * 2 - 1]
+  scene.look(x, y)
+  portrait.look(x, y)
+})
+
+/** Her words in the text box. Same id = the same bubble with more text (a reply being written). */
+function speak({ id, text, buttons = [], live = false, update = false, ask = '', long = false }) {
+  if (ask && page === 'lesson') text = ask // what came before it is on the page beside her
+  const same = said && said.id === id
+  said = { id, buttons: update && same ? said.buttons : buttons, long }
+  $('#open-lesson').hidden = !long || page === 'lesson'
+  if (!same && !update && !(snap && snap.busy)) asked = ''
+  $('#asked').textContent = asked && `${userName()}${T('：', ': ')}${asked}`
+  $('#asked').hidden = !asked
+  line.set(formatText(text), { more: same, open: live || update })
+  // Her face goes with the words, once per line. A feeling she holds comes first; dozing or working does not.
+  if (faceOf !== null && faceOf !== id) {
+    faceOf = null
+    actor.settle()
+  }
+  const face = faced === id ? null : Stage.faceFor(text)
+  if (face) {
+    faced = id
+    if (!actor.base || Stage.DAILY.has(actor.base)) {
+      faceOf = id
+      actor.once(face, 9000)
+      actor.hop()
+    }
+  }
+  drawChoices()
+}
+/** She stands high enough for her face to show above the text box, however tall that is. */
+function stand() {
+  if (!actor.manifest) return
+  const talk = $('#talk').getBoundingClientRect()
+  const column = page && innerWidth > 860 ? innerWidth - $('#drawer').getBoundingClientRect().right : 0
+  portrait.place(Stage.placeFor({ width: innerWidth, height: innerHeight, room: talk.top || innerHeight * 0.6, column, ...actor.manifest }))
+}
+new ResizeObserver(stand).observe($('#talk'))
+/** Her bubble's buttons, as choices beside her. */
+function drawChoices() {
+  const box = $('#choices')
+  const list = (said && said.buttons) || []
+  // Beside her when there is room; inside the text box while a drawer is open.
+  if (page) $('#talk').insertBefore(box, $('#next'))
+  else $('#stage').insertBefore(box, $('#talk'))
+  box.replaceChildren(...list.map((b) => el('button', { type: 'button', class: 'glass', title: b.title || '', onclick: () => pick(b.id) }, b.title || b.label)))
+  box.hidden = !list.length
+  Glass.apply()
+}
+function pick(value) {
+  if (!said) return
+  pet.send('pet:button', { id: said.id, value })
+  said.buttons = []
+  drawChoices()
+}
+// While the mouse is on the choices her question does not run out.
+for (const [ev, on] of [['mouseenter', true], ['mouseleave', false]]) $('#choices').addEventListener(ev, () => said && pet.send('pet:bubble-hold', { id: said.id, on }))
+
+let endTimer = null
+function endIn(id, ttl) {
+  clearTimeout(endTimer)
+  if (!ttl) return
+  endTimer = setTimeout(() => {
+    if (!said || said.id !== id || !said.buttons.length) return
+    said.buttons = []
+    drawChoices()
+  }, ttl)
+}
+/** Everything she does on the desktop reaches this window too. */
+pet.on('stage', (cmd) => {
+  if (cmd.type === 'say') {
+    speak(cmd)
+    endIn(cmd.id, cmd.ttl)
+  } else if (cmd.type === 'say-update') speak({ ...cmd, update: true })
+  else if (cmd.type === 'say-ttl') endIn(cmd.id, cmd.ttl)
+  else if (cmd.type === 'hush') {
+    if (!said) return
+    said.buttons = []
+    drawChoices()
+  } else if (cmd.type === 'anim') {
+    // One 'happy' is the pet's little hop when an answer is done; up close it would be a grin at every reply.
+    if (cmd.mode === 'once') cmd.name === 'happy' && cmd.loops === 1 ? actor.hop() : actor.once(cmd.name)
+    else if (cmd.mode === 'base') actor.pose(cmd.name)
+    else if (cmd.mode === 'hold') actor.once(cmd.name)
+  } else if (cmd.type === 'lesson') showLesson(cmd)
+})
+
+/** A long answer: the whole text on the board page, the short version stays in the box. */
+function showLesson({ id, title, text, open = false }) {
+  const box = $('#lesson')
+  const same = lesson && lesson.id === id
+  const tab = $('#tab-lesson')
+  const top = same ? tab.scrollTop : 0
+  lesson = { id, title, text }
+  box.innerHTML = Markdown.markdown(text)
+  if (open && page !== 'lesson' && lessonClosed !== id) {
+    openPage('lesson')
+  }
+  tab.scrollTop = top // reading goes on where it was while more is written below
+}
+$('#open-lesson').addEventListener('click', () => {
+  lessonClosed = null
+  openPage('lesson')
+})
+
+// The box: a click shows the rest of the line. The wheel up is the backlog and the right button hides the
+// boxes to look at the picture, as in any visual novel.
+$('#talk').addEventListener('click', () => !String(getSelection()) && line.finish())
+$('#stage').addEventListener('wheel', (e) => {
+  const inLine = $('#line').contains(e.target) && $('#line').scrollTop > 0
+  if (e.deltaY < 0 && !page && !inLine) openPage('log')
+}, { passive: true })
+$('#stage').addEventListener('contextmenu', (e) => {
+  if (e.target.closest('textarea') || String(getSelection())) return
+  e.preventDefault()
+  document.body.classList.toggle('bare')
+})
+$('#stage').addEventListener('click', (e) => !e.target.closest('.glass') && document.body.classList.remove('bare'))
+window.addEventListener('keydown', (e) => {
+  if (e.key === 'Escape') {
+    if (document.body.classList.contains('bare')) document.body.classList.remove('bare')
+    else if (page) openPage(null)
+    else line.finish()
+  } else if (/^[1-4]$/.test(e.key) && said && said.buttons.length && !/^(INPUT|TEXTAREA|SELECT)$/.test(e.target.tagName) ) {
+    const b = said.buttons[Number(e.key) - 1]
+    if (b) pick(b.id)
+  }
+})
+
+const userName = () => (snap && snap.settings.userName) || T('你', 'You')
+
+/** What is on stage when the window opens: her current bubble, or the last thing she said. */
+function enterStage(s) {
+  if (!s) return
+  if (s.lesson) showLesson(s.lesson)
+  if (s.anim) actor.pose(s.anim)
+  if (s.line) {
+    speak(s.line)
+    endIn(s.line.id, s.line.left)
+  }
+}
+async function dress() {
+  if (dressed === snap.character) return
+  dressed = snap.character
+  const manifest = await pet.invoke('panel:portrait')
+  if (!manifest || dressed !== snap.character) return
+  await actor.dress({ manifest, load: (file) => pet.invoke('panel:portrait', file) })
+  stand()
+}
 
 // ------------------------------------------------------------ render
 
+const herName = () => (snap && snap.characterName) || 'Claude Ojousama'
 /** What she wrote, laid out like on the blackboard. What the user typed stays as typed. */
 const mdHtml = (text) => `<div class="md">${Markdown.markdown(text)}</div>`
 
@@ -87,7 +305,7 @@ function drawLive() {
   const old = $('#live')
   if (liveText == null) return old && old.remove()
   const atBottom = box.scrollHeight - box.scrollTop - box.clientHeight < 40
-  const div = old || el('div', { class: 'msg assistant', id: 'live' })
+  const div = old || el('div', { class: 'msg assistant', id: 'live', 'data-who': herName() })
   div.innerHTML = mdHtml(liveText)
   div.append(el('time', {}, T('正在写…', 'Writing…')))
   if (!old) box.insertBefore(div, box.querySelector('.queued'))
@@ -109,9 +327,9 @@ function renderChat() {
   const atBottom = other || box.scrollHeight - box.scrollTop - box.clientHeight < 40
   const top = box.scrollTop
   box.innerHTML = ''
-  if (!msgs.length) box.append(el('div', { class: 'empty' }, T('还没有聊天记录～在下面说点什么吧', 'No messages yet — say something below')))
+  if (!msgs.length) box.append(el('div', { class: 'empty' }, T('还没说过话。先打个招呼吧。', 'Nothing said yet. Say hello first.')))
   for (const m of msgs) {
-    const div = el('div', { class: 'msg ' + m.role + (m.queued ? ' queued' : ''), html: m.role === 'assistant' ? mdHtml(m.text) : formatText(m.text) })
+    const div = el('div', { class: 'msg ' + m.role + (m.queued ? ' queued' : ''), 'data-who': m.role === 'user' ? userName() : herName(), html: m.role === 'assistant' ? mdHtml(m.text) : formatText(m.text) })
     // Artifacts made in this reply: a chip each, opening it on the Artifacts page.
     for (const id of m.artifacts || []) {
       const a = (snap.artifacts || []).find((x) => x.id === id)
@@ -128,6 +346,9 @@ function renderChat() {
   }
   drawLive()
   box.scrollTop = atBottom ? box.scrollHeight : top
+  // The line she is answering stays above hers in the box.
+  const last = msgs[msgs.length - 1]
+  if (last && last.role === 'user' && !last.queued) asked = String(last.text).replace(/\s+/g, ' ')
   shownChat = { key, backend: snap.backend, lastTs: msgs.length ? msgs[msgs.length - 1].ts : 0 }
 }
 
@@ -380,6 +601,16 @@ function renderActivity() {
   }
 }
 
+/** How close the two of you are: hearts beside her name, words on the bond page. */
+function renderBond() {
+  const b = snap.bond
+  if (!b) return
+  for (const box of [$('#plate-hearts'), $('#bond-hearts')]) box.replaceChildren(...Array.from({ length: b.of }, (_, i) => el('i', { class: i < b.stage ? 'full' : '' })))
+  $('#bond-name').textContent = b.name
+  $('#bond-hearts').setAttribute('aria-label', T(`${b.stage} / ${b.of} 颗心`, `${b.stage} of ${b.of} hearts`))
+  $('#bond-line').textContent = b.line
+}
+
 function renderGrowth() {
   const g = snap.growth
   if (!g) return
@@ -469,16 +700,20 @@ function renderSettings() {
     $('#task-hint').textContent = T(`交给 ${snap.characterName} 在后台慢慢做，完成后会通知你。每个任务使用独立会话。`, `${snap.characterName} works on these in the background and lets you know when they're done. Each task has its own session.`)
     $('#sd-analyze').textContent = T(`让${snap.characterMe === '我' ? '她' : snap.characterMe}查查为什么跌`, 'Ask her why it dropped')
   }
-  if (snap.characterIcon && $('.avatar').src !== snap.characterIcon) $('.avatar').src = snap.characterIcon
+  Glass.apply(s.glass !== false)
   renderScreenCapabilities()
 }
 
 function render() {
   if (!snap) return
-  $('#status').textContent = snap.busy ? T('正在思考…', 'Thinking…') : snap.backendFound === false ? T('未找到内核', 'Core not found') : T('待命', 'Ready')
-  $('#status').classList.toggle('busy', snap.busy)
-  const MOOD = ['😢', '😟', '😐', '🙂', '😊', '😄', '🥰']
-  $('#mood').textContent = `${MOOD[Math.max(0, Math.min(6, (snap.mood || 0) + 3))]} ❤ ${snap.affection || 0}`
+  setLight()
+  dress()
+  // Quiet unless there is something to know.
+  $('#status').textContent = snap.busy ? T('正在想…', 'Thinking…') : snap.backendFound === false ? T('没找到 AI 内核，去「设置」里看看', 'AI core not found: see Settings') : ''
+  $('#status').classList.toggle('busy', snap.busy || snap.backendFound === false)
+  $('#chat-cancel').hidden = !snap.busy
+  $('#chat-input').placeholder = T(`对${snap.characterName.split(' ').pop()}说点什么…`, 'Say something to her…')
+  renderBond()
   renderChat()
   renderHistory()
   renderTodos()
@@ -510,10 +745,24 @@ function sendChat() {
   const t = $('#chat-input').value.trim()
   if (!t) return
   $('#chat-input').value = ''
+  growInput()
   showHistory(false)
+  if (page && innerWidth <= 860) openPage(null) // the drawer covers her answer there
   pet.invoke('chat:send', t)
 }
-$('#chat-send').addEventListener('click', sendChat)
+/** The box grows with what is typed, up to a few lines. */
+function growInput() {
+  const t = $('#chat-input')
+  t.style.height = '26px'
+  const h = Math.min(120, t.scrollHeight)
+  $('#say').classList.toggle('tall', h > 30)
+  if (h > 30) t.style.height = h + 'px'
+}
+$('#chat-input').addEventListener('input', growInput)
+$('#say').addEventListener('submit', (e) => {
+  e.preventDefault()
+  sendChat()
+})
 $('#chat-input').addEventListener('keydown', (e) => {
   if (e.key === 'Enter' && !e.shiftKey && !e.isComposing) {
     e.preventDefault()
@@ -524,6 +773,7 @@ $('#chat-cancel').addEventListener('click', () => pet.invoke('chat:cancel'))
 $('#chat-new').addEventListener('click', () => {
   shownChat = null
   showHistory(false)
+  openPage(null)
   pet.invoke('chat:new')
 })
 $('#chat-history').addEventListener('click', () => showHistory($('#chat-history').getAttribute('aria-expanded') !== 'true'))
@@ -1004,7 +1254,9 @@ window.addEventListener('resize', () => {
 
 ;(async () => {
   snap = await pet.invoke('panel:state')
+  stand()
   render()
+  enterStage(snap.stage)
   const tab = new URLSearchParams(location.search).get('tab')
   showTab(tab || 'chat')
 })()

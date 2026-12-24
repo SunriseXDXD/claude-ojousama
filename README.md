@@ -81,6 +81,7 @@ npm run install-app      # 构建并安装到当前用户目录，然后启动
 
 | | |
 |---|---|
+| 🌻 **像 galgame 一样的主界面** | 双击她就进到她的世界：洒满阳光的画室、看得到夜景的书房、云上神殿或者海边书房，天色跟着你的时间走。高清立绘的她站在你面前，会呼吸、会眨眼，说话时嘴跟着动，表情和姿势跟着情绪换；要你拿主意时给你选项，玻璃会折射身后的景色。其他功能都收在「回想 / 手帐 / 作品 / 羁绊 / 设置」五项菜单里。 |
 | 🧑‍🏫 **讲东西像老师** | 问她不懂的，她先用一句大白话说明白，再拿个小例子一步步带你走，点出最容易想岔的地方，最后留个小问题给你试。长的讲解写在她身边的黑板上，边看边答。 |
 | 👀 **真的会看屏幕** | 把你正在用的窗口截图（长边不超过 1280px），连同本地 OCR 识别出的文字一起交给模型看。她能指出代码里的 bug、点评你在看的东西，或者把屏幕上的截止时间记成待办。 |
 | 🧠 **自己拿主意** | 你切换窗口、隔一阵子、屏幕上出现报错、你复制了内容、你久坐、你回来时，她都会自己判断要不要开口。说了没人理就自动少说；你在打字时不插话。 |
@@ -128,7 +129,7 @@ npm run install-app      # 构建并安装到当前用户目录，然后启动
 - **作品（Artifacts）**：要不要做成作品由她自己判断，不用特意说。比如说「陪我下盘棋」，她会直接做一个能点着玩的棋盘，自己那一方的走法写在页面里，吃子、将军、分出胜负时还会在气泡里说上一句；计时器、计算器、闪卡这类小工具，图表、流程图这类画出来更清楚的东西，长文档、计划表、完整的代码文件这类值得留着的内容，也会做成作品；普通聊天和简短回答照常用文字。让她改已经做过的作品（「棋子大一点」），她会在原作品上出新版本，而不是再做一个。作品贴在黑板上直接运行，同时收进控制面板的「作品」页（最近 60 个），可以预览、放回黑板、复制源码、另存为文件、在浏览器里打开或删除；聊天记录里那条回复下面有对应的 🎨 按钮。作品在隔离的沙盒里运行：能跑自己的脚本，但不能联网、读不到你的文件、碰不到桌宠本身，点里面的网页链接会在浏览器里打开。页面能做的只有两件事：让她在气泡里说一句话（`ojousama.say`），以及在你点了页面里的按钮时把一句话发到和她的对话里（`ojousama.ask`，比如「请她点评这一局」）。文件存在用户数据目录的 `artifacts/` 下。
 - 回复里可以带动作：记待办、设提醒、开番茄钟、搬文件（她会亲自拖着文件走过去）、记住你的偏好、带选项提问。
 - `/task` 开后台任务，做完弹通知；一个任务就是一个独立的 Claude Code 会话。
-- 目标跟进：每小时 / 每 3 小时 / 每天定时推进，进展记在面板的「目标」页。
+- 目标跟进：每小时 / 每 3 小时 / 每天定时推进，进展记在面板「手帐」的「目标」页。
 - 聊天和任务都是普通的 Claude Code 会话：在工作目录里运行 `claude --resume` 就能看到完整对话。
 
 </details>
@@ -149,8 +150,8 @@ npm run install-app      # 构建并安装到当前用户目录，然后启动
 - **整理记忆**：你离开一会儿或到了晚上，她会在后台整理最近的动态和聊天：合并重复的记忆、更新过时的、写下新的；重写自己的「成长笔记」（比如「他专心写代码时我要少说话」）；写一篇小日记，有新发现会在你回来时告诉你。
 - **越来越懂你**：她会记下你对每种主动帮忙的反应（报错救援、复制提示、休息提醒、工作区巡检…），常被接受的就更常提，常被拒绝或没人理的就少打扰。
 - **升级与解锁**：聊天、完成待办、番茄钟、采纳建议都会给她经验值。升级时举牌庆祝并送你礼物，还会解锁新本事：小猫串门、变魔术、听歌跳舞、送礼物、举牌应援。
-- 面板的「成长」页能看到她的等级、学到的东西、成长笔记、日记和记忆。
-- **换电脑**：在旧电脑的「成长」页点「导出记忆」，把文件拷到新电脑，再点「导入记忆」。Mac、Windows、Linux 之间通用，也可以直接选旧电脑数据目录里的 `pet-data.json`。
+- 面板的「羁绊」里能看到你们有多熟（五颗心，越熟她说话越随便）、她的等级、学到的东西、成长笔记、日记和记忆。
+- **换电脑**：在旧电脑的「羁绊 → 她记得的」点「导出记忆」，把文件拷到新电脑，再点「导入记忆」。Mac、Windows、Linux 之间通用，也可以直接选旧电脑数据目录里的 `pet-data.json`。
   - 导入是合并：记忆去重，经验值和好感度取较高的一边，三个角色的聊天记录按时间接起来，待办、提醒、目标、作品和动态都带上。同一个文件导入两次不会重复。在一台电脑上删掉的东西，如果另一台还有，导入时会再出现。
   - 路径、权限、主动行为权限、开机启动和模型设置不会带过来；其他偏好只在这台电脑还是默认值时才采用。
   - 导入的目标是暂停状态，免得两台电脑同时推进。聊天记录看得到，但模型那边的会话留在旧电脑上，所以会从新会话接着聊。
@@ -164,7 +165,7 @@ npm run install-app      # 构建并安装到当前用户目录，然后启动
 - **只看美股**：只保留在美国主要交易所（Nasdaq、NYSE、NYSE American、NYSE Arca、Cboe）上市、以美元交易的个股；ETF、场外市场和其他国家市场的代码会被跳过并说明原因。默认观察池是约 125 家美国大公司，也可以加自己的自选（注意：在美国上市的外国公司 ADR 也会通过这道检查）。
 - **找什么**：用近 5 年的日线收盘价拟合长期趋势（对数价格的线性回归，给出年化涨幅和稳定度 R²）。年化 ≥7% 且走势稳定，同时最近比 1 个月内最高价跌了 ≥10%（或 5 个交易日跌了 ≥7%）的，算「长期上涨 · 最近急跌」。阈值可以在面板里改。
 - **怎么评估价位**：把现价和过去 1 个月、半年、1 年比较：涨跌幅、和均价的差距、在最低价到最高价区间里的位置，再综合成「低位 / 偏低 / 中间 / 偏高 / 高位」。只和这只股票自己过去的价格比，不是估值。
-- **图表**：面板的「美股」页有带迷你走势图的列表，点开一只能看 1 个月 / 半年 / 1 年 / 5 年的走势图（收盘价、200 日均线、5 年趋势线，鼠标悬停看每天的数值），以及和过去比较的区间条。
+- **图表**：面板「手帐」的「美股」页有带迷你走势图的列表，点开一只能看 1 个月 / 半年 / 1 年 / 5 年的走势图（收盘价、200 日均线、5 年趋势线，鼠标悬停看每天的数值），以及和过去比较的区间条。
 - **什么时候看**：默认美东时间 10:00、13:00、16:15（开盘后、午间、收盘后），只在周一到周五；电脑睡着错过的那次会在醒来后补上（12 小时内）。也可以点「立即查看」、右键菜单「看看美股」、输入 `/stock`，或者在聊天里让她看。
 - **她会怎么说**：自动查看发现新的急跌股时，等你在电脑前再说一次（同一只股票一天只说一次）；点「让本小姐查查为什么跌」会让 Claude 联网查新闻，结合数据讲讲可能的原因。她只讲数据和事实，不给买卖建议。
 - 数据来自 Yahoo Finance 的公开行情接口（交易时段内可能有约 15 分钟延迟），按每秒约 2 次的速度请求；每个交易日第一次完整下载 5 年数据，之后两次只取最近一个月。数据缓存在应用数据目录的 `stocks.json`。
@@ -181,7 +182,7 @@ npm run install-app      # 构建并安装到当前用户目录，然后启动
 - **每日小技巧**：根据你今天在做的事，学一个相关的知识点讲给你听。
 - **整理记忆**：见上一节。
 
-结果放进一个小收件箱，等你在电脑前、她也不忙时说一次；没理就算了，不会追着提醒。所有任务都会出现在面板的「任务」页。
+结果放进一个小收件箱，等你在电脑前、她也不忙时说一次；没理就算了，不会追着提醒。所有任务都会出现在面板「手帐」的「后台任务」页。
 
 </details>
 
@@ -342,9 +343,28 @@ Crisp chibi pixel art like the pose sheet, solid flat magenta (#FF00FF) backgrou
 
 输入框命令：`/task 内容` 后台任务 · `/todo 内容` 记待办 · `/look` 看屏幕 · `/stock` 看美股 · `/board` 看黑板 · `/pomo` 番茄钟 · `/prank` 捣蛋 · `/new` 新对话
 
+## 🌻 控制面板
+
+<p align="center"><img src="docs/images/panel.png" alt="控制面板" width="860"/></p>
+
+双击她打开。平时只有她、一个文本框和一条菜单：
+
+| 操作 | 效果 |
+|---|---|
+| 点文本框 | 这句话直接显示完 |
+| 点选项，或按 1~4 | 回答她的问题 |
+| 滚轮往上 | 打开「回想」，看之前说过的话 |
+| 右键 | 收起文本框只看画面，大小姐会换成一整张 CG（白天、黄昏、夜里各一张）；再点一下回来 |
+| Esc | 收起左边打开的页面 |
+
+- **回想**：聊天记录和以前的对话。**手帐**：待办、目标、后台任务、美股。**作品**：她做的网页、图表和文档。**羁绊**：你们的关系、她记得的事、她做过的事。**设置**：分成五组。
+- 每个角色有自己的场景，清晨、白天、黄昏、夜里各不相同，玻璃的明暗也跟着变。
+- 大小姐有 34 个姿势，龙娘有 8 种表情，鲸鱼娘有 9 张带动作的立绘。眨眼和说话的嘴型都取自画好的表情。
+- 玻璃的折射觉得卡，可以在「设置 → 基本」里换成普通磨砂。系统里开了「减少动态效果」或「减少透明度」时会自动照做。
+
 ## ⚙️ 设置
 
-控制面板有聊天、待办、目标、任务、动态、成长、设置几页。常用的设置：
+常用的设置：
 
 - **自主程度**：积极（默认）/ 适中 / 安静，决定她多久看一次屏幕、每小时最多开口几次。「安静」就是完全不主动看屏幕。
 - **主动模式**：关掉后，除了你设的提醒、待办和目标，她不会自己开口、看屏幕、捣蛋或在后台做事。你点她、叫她做的事照常。
@@ -436,7 +456,7 @@ src/main/
 src/renderer/        桌宠、便签、小黑板、控制面板、初见面窗口
 assets/sprites/      47 个动作的精灵图与 manifest.json（大小姐）
 assets/characters/   龙娘 dragon、鲸鱼娘 whale 的精灵图、托盘图标和头像（画好后生成）
-sample/              龙娘和鲸鱼娘的立绘，生成精灵图时用作形象参考
+sample/              龙娘和鲸鱼娘的立绘（ZipZipPipe 胖次狐，CC BY-NC-SA 4.0），生成精灵图时用作形象参考
 tools/               精灵图生成与处理、开发启动、调试脚本
 tests/               单元测试
 ```
@@ -473,9 +493,19 @@ node tools/cdp.js "__pet.lookNow()"   # 在运行中的应用里执行调试命�
 
 这是一个粉丝向的个人项目，与 Anthropic 没有任何关联。「Claude」是 Anthropic 的商标。角色像素图由 AI 图像模型根据参考设定生成。
 
+主界面的立绘和插画来自开源素材库，**只能用于非商业用途**：
+
+> **大小姐** 素材：Claude大小姐的日记本（[github.com/opsCar/claude-daxiaojie-assets](https://github.com/opsCar/claude-daxiaojie-assets)）· 角色设定：ZipZipPipe（胖次狐）· 设定图：lmy414/ai-chan-sheets · CC BY-NC-SA 4.0
+>
+> **龙娘** 设定图补全：[lmy414/ai-chan-sheets](https://github.com/lmy414/ai-chan-sheets) · 角色设定：ZipZipPipe（胖次狐）· CC BY-NC-SA 4.0
+>
+> **鲸鱼娘** 表情立绘和海边书房：[JAdpp/dsh-whale-galgame](https://github.com/JAdpp/dsh-whale-galgame) · 深海宫殿：[Small-tailqwq/dsh-deep-whale](https://github.com/Small-tailqwq/dsh-deep-whale) · 女仆鲸鱼娘设定：ZipZipPipe（胖次狐）· 原型：上善无形 · CC BY-NC-SA 4.0
+
+图片做过裁剪、放大、拼接和虚化，改动后的版本同样按 CC BY-NC-SA 4.0 发布，详见 [assets/portraits/CREDITS.md](assets/portraits/CREDITS.md)。
+
 ## 📄 License
 
-[MIT](LICENSE)
+代码：[MIT](LICENSE)。`assets/portraits/` 里的图片：[CC BY-NC-SA 4.0](assets/portraits/LICENSE)（署名、非商业、相同方式共享）。标题字体 Noto Serif SC：[OFL 1.1](src/renderer/vendor/noto-serif-sc/OFL.txt)。
 
 ---
 
@@ -494,6 +524,7 @@ Install a platform build from GitHub Releases, or from source with Node.js 22.12
 - **Background work of her own**: a morning brief, a read-only pulse of recently changed projects in your work folder, a daily tip about what you worked on, each said once and never nagged.
 - **Sits on your windows**: she finds the visible top edges of your windows, sits there swinging her legs, strolls along the edge, hops between windows, rides along when you move her window, and falls when there is no room left to sit.
 - **Reminders that come back**, a sticky-note todo list she drags onto your desktop, long-running goals with scheduled check-ins, Downloads tidying with undo, a daily summary, weather, moods, pranks and 47 animations.
+- **A panel like a visual novel**: double-click her and you are in her world (a sunflower garden, a palace above the clouds or the sea floor, with the light of your own time of day). She stands in front of you, talks in a text box that bends the scene behind it like real glass, and offers choices when she needs your decision; everything else sits in five menu entries.
 - **Explains like a teacher**: one plain sentence first, then a small example worked step by step, the spot where people usually go wrong, and a small question for you to try.
 - **A blackboard and artifacts**: long replies and the diffs of files she edits go on a blackboard she pulls out beside her. She decides for herself when something is better as an artifact than as text: say "play chess with me" and you get a board you can click to play against her, with her reacting in her bubble; tools, charts and documents worth keeping work the same way, and asking for changes revises the artifact in place. An artifact runs on the blackboard in an isolated sandbox without network access and is kept on the panel's Artifacts page, where you can preview, copy, save, open in a browser or delete it.
 - **Privacy controls**: a block list (password managers, banking, private windows, chat and mail apps by default), a per-behaviour auto/ask/off rule, a one-hour pause, and temporary screenshots deleted right after use. Screen content is sent to the model provider Claude Code is configured to use. Her own unattended runs (looks, reflection, briefs, workspace pulse) use `--restricted --safe-mode` with no tools, or read-only file tools confined to the work folder.

@@ -54,6 +54,7 @@ const DEFAULTS = {
     morningBrief: true,
     workspacePulse: true, // read-only look at recently changed projects in the work folder while away
     updateCheck: true, // look for new GitHub releases (never downloads by itself)
+    glass: true, // the panel's glass bends the scene behind it; off = plain frosted panes
     boardAuto: true, // math, code, tables, very long replies and changed files go on the blackboard; the bubble keeps the first sentence
     boardHideSeconds: 120, // put the blackboard away after this long without attention (0 = never)
     stockAuto: true, // US stock watch: scan three times per trading day
@@ -64,7 +65,7 @@ const DEFAULTS = {
     stockColors: T('red-up', 'green-up'), // red-up (红涨绿跌, the Chinese convention) | green-up (the US one)
   },
   update: { checkedAt: 0, latest: null, error: '', notifiedVersion: '', skipVersion: '', laterUntil: 0 },
-  pet: { x: null, y: null, affection: 0, mood: 0, lastGreetDay: '', lastNightNag: '', lastNoteDay: '', lastSummaryDay: '', screenPauseUntil: 0, lastRainDay: '', lastGiftAt: 0 },
+  pet: { x: null, y: null, affection: 0, mood: 0, lastGreetDay: '', lastNightNag: '', lastNoteDay: '', lastSummaryDay: '', screenPauseUntil: 0, lastRainDay: '', lastGiftAt: 0, panelSize: null },
   growth: { xp: 0, level: 1, notes: [], diary: [], insights: [], learned: [], lastReflectAt: 0, reflectCursor: 0, reflectDay: '', reflectsToday: 0, lastBriefDay: '', lastPulseDay: '', lastTipDay: '', agendaDay: '', agendaRuns: 0 },
   stats: {}, // help kind -> { offered, accepted, declined, ignored }
   inbox: [], // suggestions waiting to be shown once

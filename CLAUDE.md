@@ -58,7 +58,7 @@ This file summarises a long claude.ai session (Nov–Dec 2026) that built most o
   draft (`state.inputDraft`); Esc throws it away.
 - Chat: messages sent while she is busy are stored at once with `queued`; 停止 stops only the current answer; role `note` =
   app remarks, never sent to the model. 新对话 moves the old one to `chatArchive` (30, per core, not transferred).
-- `transfer.js` — moving to another computer (panel → 成长 → 导出/导入记忆). `mergeData(local, incoming)` is pure and
+- `transfer.js` — moving to another computer (panel → 羁绊 → 她记得的 → 导出/导入记忆). `mergeData(local, incoming)` is pure and
   idempotent (max, not sum); reads an export file or a raw `pet-data.json`. New store keys are not carried over unless
   added there. Never let paths, `permission`, `rules` or model settings through; artifact ids are validated (file names).
 - `blackboard.js` + `renderer/board.*` — only when needed: code, LaTeX math, tables, very long replies (>420 zh /
@@ -69,6 +69,28 @@ This file summarises a long claude.ai session (Nov–Dec 2026) that built most o
   Pages start with a CSP that blocks the network (`HEAD`) and run in `sandbox="allow-scripts allow-popups"` iframes; injected script routes web links to the browser and
   exposes `ojousama.say(text)` (bubble line, rate-limited, deduped) and `ojousama.ask(text)` (chat message, only with
   user activation). She decides herself when to make one (games like chess, tools, charts, keepable docs).
+- The panel is a visual-novel scene (`renderer/panel.*`) in high-resolution art; only the desktop pet is pixel art.
+  `scene.js`: blurred background picture per character and time of day, drifting petals / motes / bubbles, the whole painting
+  on right click. `portrait.js`: her, one WebGL2 pass that bends a standing picture (breathing, head, hair), fades between
+  poses and lays patches over it (closed eyes, mouths); a plain 2D canvas when there is no real GPU. Motion must stay
+  a closed formula of time or damped by `ease`: springs integrated per frame blow up on slow machines. `stage.js`: `POSES`
+  (animation → pose pictures, best first), `placeFor` (her face stays above the text box), faces for lines and the
+  letter-by-letter text box. `glass.js` gives every `.glass`
+  element an SVG displacement map of its size used in `backdrop-filter`. `sendPet` mirrors say / say-update / say-ttl / hush /
+  anim to it on the `stage` channel; bubble buttons become choices. A long answer opens on the panel's 黑板 page when the
+  panel is in front (`readInPanel`, decided once per answer), otherwise on the blackboard window.
+  Pages: `PAGES` in panel.js (5 menu entries; `openPanel('todos')` etc. still work, `chat` = the scene). Colours are CSS
+  variables: `data-char` × `data-tone` (light by day, dark from 17:00). The stock chart keeps its own light card.
+  No pixel font in the panel: `Panel Serif` = `vendor/noto-serif-sc` (Noto Serif SC, OFL, cut down to GB2312 + what `src` uses)
+  for her lines, names, titles and the menu; everything else is the system sans.
+- `assets/portraits/<id>/`: `manifest.json` (`frame` size, `cx`/`chin`/`neck` of her face, `rest`/`teach` pose lists, `poses`:
+  `img` + optional patches `closed`/`rest`/`half`/`open` as [x, y, w, h on patches.webp, x, y in the frame], `shut` = eyes stay
+  closed), pose pictures, `scene-<dawn|day|dusk|night>.webp`, `cg-*.webp`. A new pose = a picture of the same frame + a line in
+  the manifest + its name in `POSES`. The main process hands the bytes over (`panel:portrait`); WebGL refuses file:// images.
+  Expressions, blinking and mouths are always cut from drawn pictures, never drawn by code (the user found that stiff).
+  `dragon` = busts from lmy414/ai-chan-sheets (`设定图/` only; its `参考原图/` is not licensed) joined to the front view's body;
+  `whale` = JAdpp/dsh-whale-galgame; `ojousama` = opsCar/claude-daxiaojie-assets. All CC BY-NC-SA 4.0: keep CREDITS.md, LICENSE
+  and the line in 设置 → 基本, non-commercial only.
 - `renderer/markdown.js` — shared Markdown subset (UMD) for the board, the panel's chat and artifact pages.
 - i18n: `T(zh, en)` everywhere; static panel/board HTML strings need an entry in `renderer/i18n.js` (the i18n test checks
   page coverage). Language follows the system (Chinese → zh, else en).
@@ -80,6 +102,8 @@ This file summarises a long claude.ai session (Nov–Dec 2026) that built most o
 - Looks (screen glances) are added to chat context. Held emotions persist until the user interacts.
 - US stock watch (3×/trading day + manual), long-term risers that dropped sharply, compared with 1m / 6m / 1y.
 - Each AI core keeps its own chat history; switching cancels a running reply (`state.chatEpoch` guard).
+- The panel shows high-resolution art and no pixel font (the user found pixels too coarse there); the desktop pet stays pixel art.
+- The panel stays simple: her, one text box, one menu. New features go into an existing page, not a new menu entry.
 - She talks like a person, not a narrator or a to-do reminder, and explains like a patient teacher (see TALK / TEACH).
 - README puts installation first; sprite customisation is documented under 🎨 自定义她的形象.
 

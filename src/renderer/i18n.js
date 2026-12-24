@@ -5,8 +5,22 @@ const LANG = (window.pet && window.pet.lang) === 'en' ? 'en' : 'zh'
 const T = (zh, en) => (LANG === 'zh' ? zh : en)
 
 const EN = {
-  // panel: header and tabs
+  // panel: the scene, the text box and the menu
   在线: 'Online',
+  选项: 'Choices',
+  对话: 'Dialogue',
+  菜单: 'Menu',
+  分页: 'Pages',
+  回想: 'Backlog',
+  手帐: 'Planner',
+  羁绊: 'Bond',
+  说: 'Say',
+  对她说: 'Say to her',
+  '对她说点什么…': 'Say something to her…',
+  看黑板: 'Read the blackboard',
+  '回到她身边（Esc）': 'Back to her (Esc)',
+  '面板玻璃会折射背景（觉得卡就关掉，会换成普通磨砂）': 'Panel glass bends the background (turn it off if it feels slow; the glass becomes plain frosted)',
+  '自动 / 先问我 / 禁止': 'Automatic / ask me first / off',
   聊天: 'Chat',
   待办: 'To-dos',
   目标: 'Goals',
@@ -156,6 +170,11 @@ const EN = {
   高: 'High',
   超高: 'Extra high',
   最高: 'Max',
+  '主界面的立绘和插画：角色设定 ZipZipPipe（胖次狐）；大小姐': 'Pictures in this window: character designs by ZipZipPipe; Ojousama from ',
+  'Claude大小姐的日记本': 'Claude Ojousama’s Diary',
+  '；龙娘': '; the dragon from ',
+  '；鲸鱼娘': '; the whale from ',
+  '（原型 上善无形）。都是 CC BY-NC-SA 4.0，有裁剪、放大和拼接。': ' (original character: 上善无形). All CC BY-NC-SA 4.0, cropped, enlarged and composed.',
   '使用 Claude Code 的登录状态；首次使用请先在终端运行': 'Uses your Claude Code login; the first time, run',
   '完成登录。': 'in a terminal to log in.',
   权限: 'Permission',

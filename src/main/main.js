@@ -179,6 +179,35 @@ function petSize() {
 
 function sendPet(cmd) {
   if (petWin && !petWin.isDestroyed()) petWin.webContents.send('pet:cmd', cmd)
+  onStage(cmd)
+}
+
+// ---- the panel shows her as a visual novel: the same words, buttons and poses as on the desktop
+const STAGE_CMDS = new Set(['say', 'say-update', 'say-ttl', 'hush', 'anim'])
+function onStage(cmd) {
+  if (!STAGE_CMDS.has(cmd.type)) return
+  if (cmd.type === 'say') state.line = { id: cmd.id, text: cmd.text, buttons: cmd.buttons || [], ask: cmd.ask, long: cmd.long }
+  else if (cmd.type === 'say-update' && state.line && state.line.id === cmd.id) Object.assign(state.line, { text: cmd.text, long: cmd.long })
+  sendPanel('stage', cmd)
+}
+function sendPanel(channel, data) {
+  if (panelWin && !panelWin.isDestroyed()) panelWin.webContents.send(channel, data)
+}
+/** What is on stage when the panel opens: her bubble with its buttons, else the last thing she said. */
+function stageNow() {
+  const l = state.line
+  const waiting = !!(l && state.pendingSay.has(l.id))
+  const last = store.get('chat').messages.filter((m) => m.role === 'assistant').at(-1)
+  const line = l
+    ? { ...l, buttons: waiting ? l.buttons : [], left: waiting && Number.isFinite(state.bubbleUntil) ? Math.max(0, state.bubbleUntil - Date.now()) : 0 }
+    : { id: 'last', text: last ? (needsBoard(last.text) ? briefOf(last.text) : last.text) : P.pick(P.LINES.hello), buttons: [], long: !!last && needsBoard(last.text) }
+  const lesson = state.lesson || (last && needsBoard(last.text) ? { id: 'last', title: '', text: last.text } : null)
+  return { line, anim: currentBase(), lesson }
+}
+/** A long answer is read in the window the user is looking at: decided once per answer. */
+function readInPanel(id) {
+  if (!state.reading || state.reading.id !== id) state.reading = { id, panel: !!(panelWin && !panelWin.isDestroyed() && panelWin.isVisible() && panelWin.isFocused()) }
+  return state.reading.panel && !!panelWin && !panelWin.isDestroyed()
 }
 
 function createPetWindow() {
@@ -410,7 +439,14 @@ function toBoard(text, { id, title, diffs = [], live = false, artifacts: made = 
   const long = needsBoard(text)
   if (!boardOn() || (!long && !diffs.length && !made.length)) return text
   const items = [...(long ? [{ type: 'text', text }] : []), ...made.map(artifactItem), ...diffs.map(diffItem)]
-  const opened = board.write({ id: id || uid('bd'), title: title || (made.length === 1 && !long ? made[0].title : long ? T(`${P.me()}写的`, 'From me') : T('改动', 'Changes')), items, live }, { show: !state.hidden })
+  id = id || uid('bd')
+  // With the panel in front, a long answer opens there, beside her; the blackboard keeps a copy (/board).
+  const beside = long && readInPanel(id)
+  if (long) {
+    state.lesson = { id, title: title || '', text }
+    sendPanel('stage', { type: 'lesson', ...state.lesson, open: beside })
+  }
+  const opened = board.write({ id, title: title || (made.length === 1 && !long ? made[0].title : long ? T(`${P.me()}写的`, 'From me') : T('改动', 'Changes')), items, live }, { show: !state.hidden && !(beside && !made.length && !diffs.length) })
   if (opened && !state.perch && !state.dragging && !state.scripted) once('point', 2)
   const hint = live ? T(`✍️ ${P.me()}正在往黑板上写…`, '✍️ Writing on the blackboard…') : P.pick(P.LINES.board)
   if (!long) return made.length && !live ? [text, hint].filter(Boolean).join('\n') : text
@@ -512,8 +548,9 @@ const REPLACED = '__replaced'
  * Show a speech bubble. Resolves with the clicked button id, null when it timed out unanswered,
  * or REPLACED when something else took its place. ttl 0 keeps the bubble until it is replaced.
  */
-function say(text, { ttl, buttons, sticky, board: onBoard } = {}) {
+function say(text, { ttl, buttons, sticky, board: onBoard, ask, long = false } = {}) {
   const full = text
+  long = long || (onBoard !== false && boardOn() && needsBoard(text)) // the rest of it is on the board page
   if (onBoard !== false) text = toBoard(text, onBoard || {})
   // The finished answer takes over the bubble it was streaming into, so it doesn't pop in again.
   const id = endLive() || uid('b')
@@ -522,7 +559,8 @@ function say(text, { ttl, buttons, sticky, board: onBoard } = {}) {
   const life = sticky ? 0 : ttl != null ? ttl : Math.max(text !== full ? 12000 : 0, Math.min(40000, 3500 + text.length * 140))
   state.bubbleUntil = life ? Date.now() + life : Infinity
   state.askOpen = buttons && buttons.length ? id : null
-  sendPet({ type: 'say', id, text, buttons: buttons || [], ttl: life })
+  // ask: the question in it, all the panel shows while the text before it lies open on the board page.
+  sendPet({ type: 'say', id, text, buttons: buttons || [], ttl: life, long, ...(ask ? { ask } : {}) })
   return new Promise((resolve) => {
     const done = (v) => {
       if (state.askOpen === id) state.askOpen = null
@@ -595,9 +633,10 @@ function sayLive(text, onBoard) {
 function sendLive(first) {
   state.liveTimer = null
   const text = toBoard(state.liveNext.text, state.liveNext.onBoard || {})
+  const long = boardOn() && needsBoard(state.liveNext.text)
   state.bubbleUntil = Infinity
   panelLive(liveText(state.liveNext.text))
-  sendPet(first === true ? { type: 'say', id: state.liveId, text, buttons: [], ttl: 0, live: true } : { type: 'say-update', id: state.liveId, text })
+  sendPet(first === true ? { type: 'say', id: state.liveId, text, buttons: [], ttl: 0, live: true, long } : { type: 'say-update', id: state.liveId, text, long })
 }
 /** Drop an update that hasn't been sent yet; the bubble stays for whatever is said next. */
 function settleLive() {
@@ -615,7 +654,7 @@ function endLive() {
 }
 /** The reply being written, for the panel's chat page (null = done). */
 function panelLive(text) {
-  if (panelWin && !panelWin.isDestroyed()) panelWin.webContents.send('chat:live', { text })
+  sendPanel('chat:live', { text })
 }
 function dropPending() {
   for (const [, resolve] of state.pendingSay) resolve(REPLACED)
@@ -1349,7 +1388,7 @@ async function chatTurn(job) {
     if (text && !ask) say(text, { board: onBoard })
     else {
       if (!ask) hush()
-      toBoard(ask ? '' : text || '', onBoard)
+      if (!ask || !needsBoard(text)) toBoard(ask ? '' : text || '', onBoard)
     }
     if (!heldEmotion()) once('happy', 1)
     gainXp(2, T('聊天', 'chatting'))
@@ -1363,7 +1402,7 @@ async function chatTurn(job) {
     // "Plan my day" ends with the fresh list pinned to the desktop.
     const has = (name) => actions.some((a) => a.action === name)
     if (job.postNote && has('todo.add') && !has('note.show') && rule('note') !== 'off') await postTodoNote({ quiet: true })
-    if (ask) presentAsk([text, oops].filter(Boolean).join('\n\n'), ask, (choice) => chat(choice, { postNote: job.postNote }))
+    if (ask) presentAsk([needsBoard(text) ? toBoard(text, onBoard) : text, oops].filter(Boolean).join('\n\n'), ask, (choice) => chat(choice, { postNote: job.postNote }), { teaching: needsBoard(text) })
   } else if (res.cancelled) {
     // The user pressed stop: nothing went wrong, and what she had said so far is kept.
     const half = liveText(turn.text || P.extractActions(res.final || '').text).trim()
@@ -1380,12 +1419,12 @@ async function chatTurn(job) {
 }
 
 /** Show a reply with quick-reply buttons for an `ask` action; the picked option goes to onChoose. */
-async function presentAsk(text, ask, onChoose) {
+async function presentAsk(text, ask, onChoose, { teaching = false } = {}) {
   const options = (Array.isArray(ask.options) ? ask.options : []).map(String).filter(Boolean).slice(0, 4)
   const body = (text ? text + '\n\n' : '') + `❓ ${ask.question}`
-  if (!state.perch) holdEmotion('confused', options.length ? 90000 : TALK_MIN_MS) // until answered (a click on an option ends it)
-  if (!options.length) return say(body)
-  const c = await say(body, { ttl: 90000, buttons: options.map((o, i) => ({ id: String(i), label: short(o, 16), title: o })) })
+  if (!state.perch) holdEmotion(teaching ? 'point' : 'confused', options.length ? 90000 : TALK_MIN_MS) // until answered (a click on an option ends it)
+  if (!options.length) return say(body, { board: false, long: teaching, ask: `❓ ${ask.question}` })
+  const c = await say(body, { board: false, long: teaching, ask: `❓ ${ask.question}`, ttl: 90000, buttons: options.map((o, i) => ({ id: String(i), label: short(o, 16), title: o })) })
   if (c == null || !/^\d+$/.test(c)) return // timed out or replaced
   const choice = options[Number(c)]
   logActivity('ask', `${ask.question} → ${choice}`)
@@ -3493,25 +3532,37 @@ function guardFrames(win) {
   })
 }
 
+/** Minimise / maximise / close, drawn by the system over the scene. dark: the scene behind them is dark. */
+const panelButtons = (dark = new Date().getHours() >= 17 || new Date().getHours() < 5) => ({ color: '#00000000', symbolColor: dark ? '#fff6ea' : '#2d1a10', height: 38 })
+
 function openPanel(tab) {
   if (panelWin && !panelWin.isDestroyed()) {
     panelWin.show()
     panelWin.focus()
-    if (tab) panelWin.webContents.send('panel:tab', tab)
+    if (tab) sendPanel('panel:tab', tab)
     return
   }
   const wa = petWin ? screen.getDisplayMatching(petWin.getBounds()).workArea : screen.getPrimaryDisplay().workArea
+  const [pw, ph] = store.get('pet').panelSize || [1000, 660]
+  const width = Math.min(Math.max(480, pw), wa.width - 20)
+  const height = Math.min(Math.max(540, ph), wa.height - 20)
   panelWin = new BrowserWindow({
-    width: 470,
-    height: 660,
-    x: Math.round(wa.x + wa.width - 490),
-    y: Math.round(wa.y + Math.max(20, wa.height - 640 - 260)),
+    width,
+    height,
+    minWidth: 480,
+    minHeight: 540,
+    x: Math.round(wa.x + (wa.width - width) / 2),
+    y: Math.round(wa.y + (wa.height - height) * 0.4),
     title: 'Claude Ojousama',
     icon: path.join(ASSETS, 'icon.png'),
     autoHideMenuBar: true,
-    backgroundColor: '#fff8ef',
+    backgroundColor: '#2b2438',
+    // The scene fills the window; the system's own buttons float on it.
+    titleBarStyle: 'hidden',
+    ...(process.platform === 'darwin' ? { trafficLightPosition: { x: 16, y: 14 } } : { titleBarOverlay: panelButtons() }),
     webPreferences: { preload: path.join(__dirname, 'preload.js'), contextIsolation: true, nodeIntegration: false },
   })
+  panelWin.on('close', () => !panelWin.isMaximized() && !panelWin.isFullScreen() && store.patch('pet', { panelSize: panelWin.getSize() }))
   guardFrames(panelWin)
   panelWin.loadFile(path.join(__dirname, '..', 'renderer', 'panel.html'), { query: { tab: tab || 'chat' } })
   panelWin.on('closed', () => (panelWin = null))
@@ -4083,7 +4134,16 @@ function wireIpc() {
     onDrop(data || {})
   })
 
-  ipcMain.handle('panel:state', () => snapshot())
+  ipcMain.handle('panel:state', () => ({ ...snapshot(), stage: stageNow() }))
+  // Her standing pictures for the panel: the list of poses, or the bytes of one picture (WebGL takes no file:// images).
+  ipcMain.handle('panel:portrait', (_e, file = 'manifest.json') => {
+    if (!/^[\w-]+\.(webp|json)$/.test(file)) return null
+    const data = fs.readFileSync(path.join(ASSETS, 'portraits', P.character().id, file))
+    return file.endsWith('.json') ? JSON.parse(data) : data
+  })
+  ipcMain.handle('panel:tone', (_e, dark) => {
+    if (process.platform !== 'darwin' && panelWin && !panelWin.isDestroyed()) panelWin.setTitleBarOverlay(panelButtons(!!dark))
+  })
   ipcMain.handle('chat:send', (_e, text) => handleInput(text))
   ipcMain.handle('chat:new', () => newSession())
   ipcMain.handle('chat:cancel', () => stopCurrent())

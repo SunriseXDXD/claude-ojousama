@@ -30,6 +30,8 @@ const SEND = [
 const INVOKE = [
   'pet:init',
   'panel:state',
+  'panel:portrait',
+  'panel:tone',
   'chat:send',
   'chat:new',
   'chat:cancel',
@@ -93,7 +95,7 @@ const INVOKE = [
   'artifact:board',
   'artifact:remove',
 ]
-const ON = ['pet:cmd', 'state', 'chat:live', 'panel:tab', 'note:state', 'board:state']
+const ON = ['pet:cmd', 'stage', 'state', 'chat:live', 'panel:tab', 'note:state', 'board:state']
 
 let lang = 'zh'
 try {

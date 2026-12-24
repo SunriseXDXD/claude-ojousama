@@ -76,7 +76,8 @@ globalThis.testMain = {
   chatTurn, chat, stopCurrent, newSession, openArchive, removeArchive, archiveList, swapChat, may, openInput, inputState, submitInput, testAgent, finishOnboarding, artifactEvent, exportMemory, importMemory,
   setStore(s, g) { store = s; growth = g },
   setArtifacts(a) { artifacts = a },
-  state, controller, currentBase, heldEmotion, holdEmotion, endHeld, reactionFor, runActions, say, hush, handleChatEvent, toBoard, replayMessage, replayActivity,
+  state, controller, currentBase, heldEmotion, holdEmotion, endHeld, reactionFor, runActions, say, hush, handleChatEvent, toBoard, replayMessage, replayActivity, reactToGlance, presentAsk, stageNow, remark,
+  setPanel(w) { panelWin = w },
   setBoard(b) { board = b },
   holdBubble, bubbleTick, startPomodoro, stopPomodoro, pomoTick, onDisplayChange, refreshBase,
   setPet(w, m) { petWin = w; motion = m }, setUpdater(u) { updater = u }, petSize,
@@ -652,6 +653,58 @@ main.initialize(data, sense)
     main.state.dragging = null
     data.settings.gravity = before
     electron.screen.getDisplayNearestPoint = area
+  }
+  // ---- her own lines: announcing and sending off to work stays unsaid; what was asked for is answered
+  {
+    main.hush()
+    Object.assign(main.state, { dragging: null, scripted: false, hidden: false, askOpen: null, inputOpen: false, chatRun: null, pumping: false, line: null })
+    const look = (text, reason) => ({ text, reason, actions: [], info: { process: 'chrome', title: 'Dota 2 - YouTube', bounds: {} } })
+    const nag = '你正在看YouTube上有关dota2的视频，看够了就去复习'
+    assert.equal(await main.reactToGlance(look(nag, 'periodic')), false)
+    assert.equal(main.state.line, null, 'nothing was said')
+    assert.equal(main.state.glanceCut, true, 'she is told at the next look')
+    assert.equal(await main.reactToGlance(look('你正在看比赛，这个时候开团也太急了。', 'user'), { force: true }), true)
+    assert.equal(main.state.line.text, '这个时候开团也太急了。')
+    assert.ok(main.state.saidLately.includes('这个时候开团也太急了。'))
+    await main.reactToGlance(look(nag, 'user'), { force: true })
+    assert.equal(main.state.line.text, '嗯……没什么好挑的。', 'you asked, so she says something, but not that')
+    // Out of the blue: a session from before the new way of talking is not continued.
+    Object.assign(main.state, { bubbleUntil: 0, line: null })
+    data.pet.remarkSessionId = 'claude:old'
+    FakeRun.nextFinal = '向日葵今天朝左边歪。'
+    await main.remark()
+    assert.ok(runs.at(-1).options.prompt.includes('[主动搭话]') && !runs.at(-1).options.prompt.includes('未完成待办'))
+    assert.equal(runs.at(-1).options.sessionId, null)
+    FakeRun.nextFinal = null
+    main.hush()
+  }
+
+  // ---- the panel in front: a long answer opens there, the question under it stays readable
+  {
+    const sent = []
+    let focused = true
+    main.setPanel({ isDestroyed: () => false, isVisible: () => true, isFocused: () => focused, webContents: { send: (ch, d) => sent.push([ch, d]) } })
+    const shown = []
+    main.setBoard({ write: (e, o) => (shown.push(o.show), false), settle() {} })
+    const long = '先看一个小例子。\n\n$$x^2=4$$\n\n两边开方。'
+    main.toBoard(long, { id: 'a1' })
+    let lesson = sent.filter(([c, d]) => c === 'stage' && d.type === 'lesson').at(-1)[1]
+    assert.deepEqual([lesson.text, lesson.open, shown.at(-1)], [long, true, false], 'read beside her, not on a second window')
+    focused = false
+    main.toBoard(long, { id: 'a1' })
+    assert.equal(shown.at(-1), false, 'one answer stays where it started')
+    main.toBoard(long, { id: 'a2' })
+    lesson = sent.filter(([c, d]) => c === 'stage' && d.type === 'lesson').at(-1)[1]
+    assert.deepEqual([lesson.open, shown.at(-1)], [false, true], 'the panel is behind something: the blackboard')
+    main.presentAsk('先看一个小例子。', { question: 'x 是几？', options: ['2', '2 或 -2'] }, () => {}, { teaching: true })
+    const said = sent.filter(([c, d]) => c === 'stage' && d.type === 'say').at(-1)[1]
+    assert.ok(said.text.includes('x 是几？') && said.ask === '❓ x 是几？' && said.long && said.buttons.length === 2)
+    const stage = main.stageNow()
+    assert.deepEqual([stage.line.buttons.length, stage.lesson.text], [2, long], 'opening the panel now shows the same')
+    main.hush()
+    assert.equal(main.stageNow().line.buttons.length, 0)
+    main.setPanel(null)
+    main.setBoard(null)
   }
   console.log('PASS main Claude backend, manual-image, capability, held-feeling, blackboard, artifacts, per-core chat and desktop-mode integration')
 })().catch(error => { console.error(error); process.exitCode=1 })
