@@ -90,4 +90,4 @@ function labels({ screen, clip } = {}) {
   return out
 }
 
-module.exports = { readClip, describe, labels, CLIP_MAX }
+module.exports = { readClip, describe, labels, quote, CLIP_MAX }

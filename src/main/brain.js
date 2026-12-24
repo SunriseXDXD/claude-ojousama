@@ -129,6 +129,7 @@ class Brain {
     if (this.dailySummary()) return
     if (this.suggest(now)) return
     if (await this.music(now)) return
+    if (this.company(info)) return // the plugin tells her what goes on there: no looks of her own, no fidgeting
     if (await this.errorScan(info, now)) return
     if (this.switchLook(info, now)) return
     if (this.periodicLook(info, now)) return
@@ -167,9 +168,15 @@ class Brain {
     this.spoke.push(Date.now())
   }
 
+  /** The plugin's word about it when the program in front is one she keeps the user company in: { processes, overlay }. */
+  company(info) {
+    const c = this.pet.accompanying && this.pet.accompanying()
+    return c && info && !info.own && c.processes.some((p) => senses.programName(p) === senses.programName(info.process)) ? c : null
+  }
+
   /** Model looks she starts by herself are capped per hour (each one costs a model call). */
   canLook() {
-    if (!this.pet.may('look')) return false
+    if (!this.pet.may('look') || this.company(this.fg)) return false
     const hourAgo = Date.now() - 60 * MIN
     this.looks = (this.looks || []).filter((t) => t > hourAgo)
     return this.looks.length < this.level().looksPerHour
@@ -203,7 +210,8 @@ class Brain {
   handleFullscreen(info) {
     const pet = this.pet
     const s = pet.settings()
-    const want = !!(s.hideOnFullscreen && !s.showOverFullscreen && info && info.fullscreen && !info.own && pet.onDisplay(info.display.id))
+    const company = this.company(info)
+    const want = !!(s.hideOnFullscreen && !s.showOverFullscreen && info && info.fullscreen && !info.own && !(company && company.overlay) && pet.onDisplay(info.display.id))
     if (want !== this.hidden) {
       this.hidden = want
       pet.setHidden(want)

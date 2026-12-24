@@ -1,0 +1,13 @@
+{
+  "id": "crash",
+  "version": "0.1.0",
+  "api": 1,
+  "main": "main.js",
+  "name": { "zh": "示例 crash", "en": "Example crash" },
+  "description": { "zh": "测试用", "en": "For the tests" },
+  "does": { "zh": ["什么也不做"], "en": ["Nothing"] },
+  "settings": [
+    { "key": "loud", "type": "toggle", "default": true, "label": { "zh": "大声", "en": "Loud" } },
+    { "key": "talk", "type": "select", "default": "normal", "label": { "zh": "话多话少", "en": "How chatty" }, "options": [{ "value": "quiet", "label": { "zh": "安静", "en": "Quiet" } }, { "value": "normal", "label": { "zh": "正常", "en": "Normal" } }] }
+  ]
+}

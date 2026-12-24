@@ -24,6 +24,9 @@ function titleHas(title, word) {
   return new RegExp(`(^|[^a-z0-9_])${escapeRe(word)}($|[^a-z0-9_])`, 'i').test(title)
 }
 
+/** A program's name as plugins and the window list may write it: "Game.exe" and "game" are the same. */
+const programName = (s) => norm(s).replace(/\.exe$/, '')
+
 /** Does the block list match this window (exact process name or a title keyword; "app:LINE" = the process only)? */
 function isBlocked(info, list) {
   const words = (Array.isArray(list) && list.length ? list : DEFAULT_BLOCK).map(norm).filter(Boolean)
@@ -154,4 +157,5 @@ module.exports = {
   classifyClip,
   isSecret,
   musicTitle,
+  programName,
 }

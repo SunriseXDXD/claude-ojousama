@@ -16,13 +16,14 @@ const {
   session,
   systemPreferences,
   desktopCapturer,
+  utilityProcess,
 } = require('electron')
 const fs = require('fs')
 const fsp = fs.promises
 const os = require('os')
 const path = require('path')
 const crypto = require('crypto')
-const { pathToFileURL } = require('url')
+const { pathToFileURL, URL } = require('url')
 const { Store, DEFAULT_RULES } = require('./store')
 const { BACKENDS, backendOf } = require('./agents')
 const P = require('./persona')
@@ -49,6 +50,7 @@ const { extractArtifacts, ArtifactStore, fileName: artifactFileName } = require(
 const { StockWatch, normalizeSymbol, normalizeTimes } = require('./stocks')
 const { Blackboard, needsBoard, briefOf, patchFromResult } = require('./blackboard')
 const APP_VERSION = require('../../package.json').version
+const { PluginHost } = require('./plugins/host')
 const { desktopMode } = require('./platform')
 const { setAutoStart } = require('./autostart')
 
@@ -117,7 +119,7 @@ function ensureStartMenuShortcut() {
   }
 }
 
-let store, petWin, panelWin, tray, motion, proactive, agent, notes, screenSense, brain, growth, agenda, weather, updater, stocks, board, artifacts
+let store, petWin, panelWin, tray, motion, proactive, agent, notes, screenSense, brain, growth, agenda, weather, updater, stocks, board, artifacts, plugins
 let quitting = false
 /** The AI core in use (Claude Code, Codex or DeepSeek Harness); it also decides her character. */
 const backend = () => backendOf(S())
@@ -706,6 +708,7 @@ function may(kind) {
     quietHours: inQuietHours(S()),
     focus: inFocus(),
     quietNow: !!(brain && brain.isQuiet()),
+    meeting: !!(brain && brain.quiet),
     looksPerHour: brain ? brain.level().looksPerHour : 0,
   })
 }
@@ -1175,19 +1178,20 @@ function contextFor(extra, query, { casual = false } = {}) {
     prefs: growth.prefsLine(),
     weather: weather ? weather.line() : '',
     stocks: stocks ? stocks.contextLine() : '',
+    plugins: [...pluginMemos.values()].map((m) => m.context).filter(Boolean),
   })
 }
 
 /**
  * Start one agent turn. Restricted runs (look / scan / none) cannot run commands or change files.
- * persist: false for one-off background jobs that are never resumed.
+ * persist: false for one-off background jobs that are never resumed. commands: see P.personaPrompt.
  */
-function startRun({ prompt, sessionId, permission, tools = 'full', images = [], persist = true }) {
+function startRun({ prompt, sessionId, permission, tools = 'full', images = [], persist = true, commands = [] }) {
   const engine = ensureAgent()
   const b = backend()
   if (!engine) throw new Error(b.missing())
   if (tools === 'full' && (permission || S().permission) === 'workspace-write' && !S().cwd) throw new Error(T('请先在设置里选择工作目录，再让她修改文件', 'Pick a work folder in Settings before letting her change files'))
-  return b.make(S(), { prompt, sessionId, permission, tools, images, persist, persona: P.personaPrompt(S()) }, engine)
+  return b.make(S(), { prompt, sessionId, permission, tools, images, persist, persona: P.personaPrompt(S(), commands) }, engine)
 }
 
 function runToEnd(run, onEvent) {
@@ -1424,7 +1428,7 @@ async function chatTurn(job) {
   const ask = (sessionId) => {
     given = Sights.describe(sights, { prior: shown(sessionId), shift: seen.images.length })
     const prompt = contextFor([seen.text, given.text].filter(Boolean).join('\n') || null, job.text) + '\n\n' + job.text
-    return (state.chatRun = startRun({ prompt, sessionId, images: [...seen.images, ...given.images] }))
+    return (state.chatRun = startRun({ prompt, sessionId, images: [...seen.images, ...given.images], commands: job.typed ? pluginCommands() : [] }))
   }
   if (epoch === state.chatEpoch) noteSights(mine, Sights.labels(sights))
   try {
@@ -1488,7 +1492,7 @@ async function chatTurn(job) {
     if (!heldEmotion()) once('happy', 1)
     gainXp(2, T('聊天', 'chatting'))
     if (Date.now() - started > 60000) notify(P.line('finished'), short(text || job.display || job.text, 80))
-    const oops = failureText(await runActions(actions.filter((a) => a !== ask)), parsed.bad)
+    const oops = failureText(await runActions(actions.filter((a) => a !== ask), { typed: job.typed }), parsed.bad)
     if (oops && epoch === state.chatEpoch) {
       addChat('note', oops)
       // In the same bubble as a short answer, so that one can still be read; a long one is on the board anyway.
@@ -1652,6 +1656,190 @@ async function remark() {
   }
 }
 
+// ---------------------------------------------------------------- plugins: what they may do with her
+// Plugins run in processes of their own (plugins/host.js) and reach her only through `pluginBridge`. When she speaks,
+// how often, and what goes to the AI core is decided here, whatever a plugin asks for.
+
+const PLUGIN = {
+  sayGapMs: 6000,
+  faceGapMs: 3000,
+  important: [3, 10 * 60000], // so many big moments within this time may come sooner than sayGapMs
+  textMax: 80,
+  contextMax: 600,
+  commentGapMs: 2 * 60000,
+  comments: [10, 3600000], // AI remarks per hour
+  sessionTurns: 8,
+}
+const pluginMemos = new Map() // plugin id -> what is known about it since the app started
+function pluginMemo(id) {
+  if (!pluginMemos.has(id)) pluginMemos.set(id, { saidAt: 0, faceAt: 0, important: [], comments: [], said: [], context: '', company: null, asking: null, life: 0 })
+  return pluginMemos.get(id)
+}
+const recent = (times, ms) => times.filter((t) => Date.now() - t < ms)
+const clamp = (v, lo, hi) => Math.max(lo, Math.min(hi, v))
+const pluginText = (v) => (typeof v === 'string' ? [...P.humanize(v.replace(/\s+/g, ' '))].slice(0, PLUGIN.textMax).join('') : '')
+
+/** Room for a plugin's bubble: nothing is being answered, asked, typed or read. Only a plugin's own line may be replaced. */
+function pluginMaySay() {
+  if (!may('plugin') || !petWin || !petWin.isVisible()) return false
+  if (state.chatRun || state.pumping || state.askOpen || state.inputOpen || state.dragging || state.scripted || state.hidden) return false
+  if (state.bubbleClock && state.bubbleClock.held && Date.now() < state.bubbleUntil) return false // the mouse is on it
+  return Date.now() >= state.bubbleUntil || (!!state.line && state.line.id === state.pluginLine)
+}
+/** Says it (not part of the conversation, nor of her own talking budget); resolves like say(). */
+function pluginSay(memo, text, options) {
+  memo.saidAt = Date.now()
+  memo.said = [...memo.said, text].slice(-8)
+  const answer = say(text, { ...options, board: false, kind: 'passing' })
+  state.pluginLine = state.line.id
+  return answer
+}
+
+/** → 'said' | 'face' (only the expression) | 'quiet'. What can't be said now is not said later. */
+function pluginReact(id, options) {
+  const { anim, text, ttl, important } = options || {}
+  const memo = pluginMemo(id)
+  const now = Date.now()
+  let did = 'quiet'
+  // Held, sitting or out of sight she can't change her pose (see once()).
+  const still = state.dragging || state.perch || state.hidden || state.scripted || !petWin || !petWin.isVisible()
+  if (typeof anim === 'string' && Object.hasOwn(MANIFEST, anim) && !still && now - memo.faceAt >= PLUGIN.faceGapMs) {
+    memo.faceAt = now
+    once(anim, 2)
+    did = 'face'
+  }
+  const line = pluginText(text)
+  if (!line || !pluginMaySay()) return did
+  memo.important = recent(memo.important, PLUGIN.important[1])
+  const big = !!important && memo.important.length < PLUGIN.important[0]
+  if (!big && now - memo.saidAt < PLUGIN.sayGapMs) return did
+  if (big) memo.important.push(now)
+  pluginSay(memo, line, { ttl: clamp(Number(ttl) || 2500 + line.length * 100, 2000, 8000) })
+  return 'said'
+}
+
+/** A question with up to three buttons → the id of the one clicked, or null (also when she can't ask now). */
+async function pluginChoose(id, options) {
+  const { text, buttons, ttl } = options || {}
+  const memo = pluginMemo(id)
+  const line = pluginText(text)
+  const list = (Array.isArray(buttons) ? buttons : []).filter((b) => b && b.id && b.label).slice(0, 3).map((b) => ({ id: String(b.id), label: short(String(b.label), 16) }))
+  if (!line || !list.length || !pluginMaySay() || Date.now() - memo.saidAt < PLUGIN.sayGapMs) return null
+  const answer = pluginSay(memo, line, { ttl: clamp(Number(ttl) || 20000, 5000, 60000), buttons: list })
+  memo.asking = state.askOpen
+  const choice = await answer
+  memo.asking = null
+  return list.some((b) => b.id === choice) ? choice : null
+}
+
+/** One line from the AI core about what just happened, which she says herself; null when it didn't come to that. */
+async function pluginComment(id, options) {
+  const { topic, facts, maxAgeMs } = options || {}
+  const memo = pluginMemo(id)
+  const { life } = memo
+  const start = Date.now()
+  memo.comments = recent(memo.comments, PLUGIN.comments[1])
+  if (memo.comments.length >= PLUGIN.comments[0] || start - (memo.comments.at(-1) || 0) < PLUGIN.commentGapMs) return null
+  if (state.remarkRun || state.chatRun || state.pumping || state.hidden || !may('plugin') || !ensureAgent()) return null
+  memo.comments.push(start)
+  const maxAge = clamp(Number(maxAgeMs) || 20000, 0, 60000)
+  const left = () => start + maxAge - Date.now()
+  const setSession = (value) => {
+    const { [id]: _old, ...others } = store.get('pet').pluginSessions || {}
+    store.patch('pet', { pluginSessions: value ? { ...others, [id]: value } : others })
+  }
+  const kept = (store.get('pet').pluginSessions || {})[id]
+  const session = kept && kept.count < PLUGIN.sessionTurns ? kept : { sessionId: null, count: 0 }
+  let run
+  let timer
+  try {
+    const prompt = contextFor('', String(topic || ''), { casual: true }) + '\n\n' + P.pluginPrompt({ topic: String(topic || ''), facts, said: memo.said })
+    run = state.remarkRun = startRun({ prompt, sessionId: session.sessionId, tools: 'none' })
+    let expired = false
+    timer = setTimeout(() => {
+      expired = true
+      run.kill()
+    }, maxAge) // nobody wants to hear it after that
+    const res = await runToEnd(run)
+    if (expired) return null
+    if (!res.ok) {
+      console.error(`[plugin ${id}] comment:`, res.error)
+      setSession(null) // it may be the session that is broken
+      return null
+    }
+    if (res.sessionId) setSession({ sessionId: res.sessionId, count: session.count + 1 })
+    const line = pluginText(P.extractActions(res.final).text)
+    const soon = memo.saidAt + PLUGIN.sayGapMs - Date.now()
+    if (line && soon > 0 && soon < left()) await sleep(soon) // she has just said something for this plugin
+    if (!line || left() <= 0 || memo.life !== life || !pluginMaySay() || Date.now() - memo.saidAt < PLUGIN.sayGapMs) return null
+    pluginSay(memo, line, { ttl: 8000 })
+    return line
+  } catch (e) {
+    console.error(`[plugin ${id}] comment:`, e)
+    return null
+  } finally {
+    clearTimeout(timer)
+    if (run && state.remarkRun === run) state.remarkRun = null
+  }
+}
+
+/** Program names a plugin gave, as the window list writes them (no wildcards: Windows would take them). */
+const programNames = (list) => (Array.isArray(list) ? list : []).filter((n) => typeof n === 'string').map(senses.programName).filter((n) => n && !/[*?[\]]/.test(n)).slice(0, 20)
+
+/** The program she keeps the user company in, for the brain: the one in front if there are several. */
+function accompanying() {
+  const all = [...pluginMemos.values()].map((m) => m.company).filter(Boolean)
+  const front = brain && brain.fg ? senses.programName(brain.fg.process) : ''
+  return all.find((c) => c.processes.includes(front)) || all[0] || null
+}
+function pluginAccompany(id, company) {
+  const processes = programNames(company && company.processes)
+  pluginMemo(id).company = processes.length ? { processes, overlay: !!company.overlay } : null
+  updateFullscreenLayer()
+}
+
+/** The commands the user can have her pass on, for her prompt. */
+function pluginCommands() {
+  if (!plugins) return []
+  return plugins.view().filter((p) => p.enabled && p.status === 'running' && p.manifest)
+    .flatMap((p) => p.manifest.commands.map((c) => ({ id: p.id, command: c.id, what: short(T(c.zh, c.en).replace(/\s+/g, ' '), 60) })))
+}
+
+/** Open a link that begins with one from the plugin's own list. */
+async function pluginOpen(id, url) {
+  const p = plugins && plugins.view().find((x) => x.id === id)
+  let href = ''
+  try {
+    href = new URL(url).href // ".." and the like are resolved before comparing
+  } catch {}
+  if (!href || !p || !p.manifest || !p.manifest.links.some((l) => href.startsWith(new URL(l).href))) throw new Error('this address is not in the links of plugin.json')
+  await shell.openExternal(href)
+}
+
+/** Its process has ended: what it had set up goes with it. How much it has said stays counted. */
+function pluginGone(id) {
+  const memo = pluginMemo(id)
+  memo.life++
+  memo.context = ''
+  if (memo.asking && state.askOpen === memo.asking) hush()
+  if (memo.company) pluginAccompany(id, null)
+}
+
+const pluginBridge = {
+  react: pluginReact,
+  choose: pluginChoose,
+  comment: pluginComment,
+  context: (id, text) => {
+    pluginMemo(id).context = typeof text === 'string' ? [...text.replace(/\s+/g, ' ').trim()].slice(0, PLUGIN.contextMax).join('') : ''
+  },
+  accompany: pluginAccompany,
+  running: async (_id, processes) => {
+    const names = programNames(processes)
+    return !!names.length && (await screenSense.processWindows(names)).length > 0
+  },
+  open: pluginOpen,
+}
+
 function planToday() {
   chat(T('帮我规划一下今天：结合待办列表，给出一个简短的今日计划（3~6 项、按优先级），并把新的事项用动作协议加入待办（带合理的截止时间）。如果信息不够，先用 ask 动作问我今天最重要的事是什么（给几个选项）。', 'Help me plan today: using the to-do list, give a short plan for today (3–6 items, by priority) and add new items as to-dos with the action protocol (with sensible due times). If there isn\'t enough information, first use the ask action to ask me what matters most today (give a few options).'), {
     display: T('帮我规划今天', 'Plan my day'),
@@ -1734,8 +1922,11 @@ const RUNNABLE_RE = /\.(exe|bat|cmd|com|ps1|psm1|vbs|vbe|js|jse|wsf|wsh|msi|msix
 /** Actions allowed from runs the user did not directly ask for (background tasks, remarks, check-ins). */
 const SAFE_BG_ACTIONS = ['todo.add', 'todo.done', 'remind', 'notify', 'emote', 'note.show', 'sign']
 
-/** Does what she promised. Returns what didn't work: [{ action, reason }], for the caller to own up to. */
-async function runActions(actions) {
+/**
+ * Does what she promised. Returns what didn't work: [{ action, reason }], for the caller to own up to.
+ * typed: they come from the answer to a message the user wrote themself; plugins are told what to do only then.
+ */
+async function runActions(actions, { typed = false } = {}) {
   const failed = []
   const fail = (a, reason) => failed.push({ action: a.action, reason })
   const noTime = (v) => T(`没看懂时间「${short(String(v || ''), 20)}」`, `I couldn't read the time "${short(String(v || ''), 20)}"`)
@@ -1865,6 +2056,10 @@ async function runActions(actions) {
           setTimeout(() => chip(null), 4000)
           break
         }
+        case 'plugin':
+          if (!typed) fail(a, T(`这件事要你亲口跟${P.me()}说才行`, 'You have to tell me this one yourself'))
+          else if (!plugins || !plugins.command(String(a.id), String(a.command))) fail(a, T('那个插件现在没在运行', "That plugin isn't running right now"))
+          break
       }
     } catch (e) {
       console.error('[action]', a, e)
@@ -2686,13 +2881,17 @@ function decayMood() {
 
 // ---- fullscreen hiding
 
-/** Stay above fullscreen apps (on macOS: follow into their Space) when `showOverFullscreen` is on. */
+/** Stay above fullscreen apps (on macOS: follow into their Space): `showOverFullscreen`, or a plugin keeps the user company there. */
+const overFullscreen = () => !!S().showOverFullscreen || [...pluginMemos.values()].some((m) => m.company && m.company.overlay)
 function applyFullscreenLayer() {
   if (!petWin || !DESKTOP.floating) return
-  const over = !!S().showOverFullscreen
-  // Toggling this briefly hides the window and Dock icon on macOS, so only call it on create / setting change.
+  const over = (state.overFullscreen = overFullscreen())
+  // Toggling this briefly hides the window and Dock icon on macOS, so only call it on create / when it changes.
   if (process.platform === 'darwin') petWin.setVisibleOnAllWorkspaces(over, { visibleOnFullScreen: over })
   petWin.setAlwaysOnTop(true, over ? 'screen-saver' : 'floating')
+}
+function updateFullscreenLayer() {
+  if (overFullscreen() !== !!state.overFullscreen) applyFullscreenLayer()
 }
 function onDisplay(id) {
   return !!petWin && screen.getDisplayMatching(petWin.getBounds()).id === id
@@ -3868,6 +4067,7 @@ function switchCharacter() {
     tray.setToolTip(trayTip())
   }
   if (notes) notes.pushTodos() // her signature on the open note
+  if (plugins) plugins.characterChanged()
 }
 
 function createTray() {
@@ -3922,7 +4122,7 @@ function setSettings(partial) {
   }
   if (s.backend !== before.backend || s.claudeExe !== before.claudeExe || s.codexExe !== before.codexExe || s.dshExe !== before.dshExe) agentFor = '' // look again right away
   if (s.hotkey !== before.hotkey) registerHotkey()
-  if (s.showOverFullscreen !== before.showOverFullscreen) applyFullscreenLayer()
+  updateFullscreenLayer()
   if (s.mischief !== before.mischief && proactive) proactive.schedulePrank()
   refreshMenus()
   broadcast()
@@ -4500,6 +4700,7 @@ const controller = {
   changeMood,
   decayMood,
   setHidden,
+  accompanying,
   onDisplay,
   perchOnTaskbar,
   climbAuto,
@@ -4621,6 +4822,15 @@ if (!app.requestSingleInstanceLock()) {
     agenda = new Agenda(controller)
     brain = new Brain(controller)
     brain.start()
+    plugins = new PluginHost({
+      root: path.join(app.getPath('userData'), 'plugins'),
+      spawn: (runner, args, { env }) => utilityProcess.fork(runner, args, { env, stdio: 'pipe', serviceName: `Plugin ${args[0]}` }),
+      bridge: pluginBridge,
+      state: { get: () => S().plugins, set: (all) => store.patch('settings', { plugins: all }) },
+      character: () => ({ id: P.character().id, name: P.name(), me: P.me() }),
+    })
+    plugins.on('gone', pluginGone)
+    plugins.startAll().catch((e) => console.error('[plugins]', e))
     if (!DESKTOP.floating) openPanel('chat')
     for (const ev of ['display-metrics-changed', 'display-removed']) screen.on(ev, onDisplayChange)
     for (const ev of ['suspend', 'lock-screen']) powerMonitor.on(ev, () => endDrag(ev))
@@ -4639,6 +4849,7 @@ if (!app.requestSingleInstanceLock()) {
         proactive: () => proactive,
         handleInput, currentBase, heldEmotion, holdEmotion, endHeld,
         board: () => board, toBoard, showBoard, startRun, replayMessage, replayActivity,
+        plugins: () => plugins,
         stocks: () => stocks, runStockScan, analyzeStock, stockTick,
         win: () => petWin,
         panel: () => panelWin,
@@ -4663,6 +4874,8 @@ if (!app.requestSingleInstanceLock()) {
     if (state.goalProc) state.goalProc.kill()
     if (state.glanceRun) state.glanceRun.kill()
     if (stocks) stocks.stop()
+    // Not waited for: holding the quit back would cancel a logout or shutdown on macOS. What stop() does at once still gets done.
+    if (plugins) plugins.stopAll()
     if (board) board.destroy()
     if (state.bgProc) state.bgProc.kill()
     clearInterval(state.perchTimer)

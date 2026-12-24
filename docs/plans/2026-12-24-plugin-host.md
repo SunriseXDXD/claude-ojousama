@@ -2,7 +2,7 @@
 
 > 装了 superpowers 的话，用 `superpowers:executing-plans` 或 `superpowers:subagent-driven-development` 逐个任务执行；没装就按顺序做，用 `- [ ]` 记进度。
 
-**目标：** 她能装插件。插件放在另一个仓库 `claude-ojousama-plugins`，第一个插件是「一起打游戏」（方案见 [2026-12-24-game-companion.md](2026-12-24-game-companion.md)）。
+**目标：** 她能装插件。插件放在另一个仓库 `claude-ojousama-plugin`，第一个插件是「一起打游戏」（方案见 [2026-12-24-game-companion.md](2026-12-24-game-companion.md)）。
 
 **做法：** 主仓库只加一层很薄的「插件宿主」：每个插件跑在自己的进程里，通过一小组固定接口让她说话、做表情、给聊天提供上下文。什么时候能开口、多久说一句、全屏躲不躲，都由宿主说了算，插件绕不过去。主仓库里不出现任何一个游戏的名字。
 
@@ -12,13 +12,13 @@
 
 ## 两个仓库怎么分
 
-| | `claude-ojousama`（主仓库，本方案） | `claude-ojousama-plugins`（新仓库） |
+| | `claude-ojousama`（主仓库，本方案） | `claude-ojousama-plugin`（新仓库） |
 |---|---|---|
 | 放什么 | 插件宿主、设置页里的「插件」分页、接口的实现 | 各个插件的代码、台词、测试、游戏模组，`index.json` 目录，接口文档 |
 | 谁知道游戏 | 不知道 | 知道 |
 | 更新 | 跟着主程序走 | 每个插件有自己的版本号，单独更新 |
 
-新仓库建在主仓库旁边：`D:\Coding\claude-ojousama-plugins`。GitHub 上现在还没有它，由用户自己新建并推送；地址定为 `SunriseXDXD/claude-ojousama-plugins`，写在 `src/main/plugins/catalog.js` 的常量 `REPO` 里。
+新仓库建在主仓库旁边：`D:\Coding\claude-ojousama-plugin`。用户已在 GitHub 建好并拉到本地（目前只有 LICENSE）；地址定为 `SunriseXDXD/claude-ojousama-plugin`，写在 `src/main/plugins/catalog.js` 的常量 `REPO` 里。
 
 ## 为什么这样选
 
@@ -134,14 +134,14 @@ class PluginHost extends EventEmitter {
 
 消息：`{ id, call, args }` / `{ id, ok, value | error }`，事件是 `{ event, args }`。`spawn` 由 `main.js` 传入 `utilityProcess.fork`，测试里传 `child_process.fork` 的薄包装；`runner.js` 用 `process.parentPort || process` 收发。
 
-- [ ] 写失败的测试：
+- [x] 写失败的测试：
   - `hello` 插件：`start` 后收到它的 `log('hi')`；`stopAll` 后进程退出，`stop()` 被调用过；3 秒不退就强杀。
   - `crash`：10 分钟内第 1、2、3 次崩溃分别隔 1、5、30 秒重启，第 4 次变成 `failed`，不再重启；其他插件不受影响。
   - `hang`（`start` 不返回）：10 秒后算失败并杀掉。
   - 插件进程的环境变量里没有名字含 `KEY`、`TOKEN`、`SECRET`、`PASSWORD` 的项。
   - `api: 2`：错误是「这个插件需要更新版本的她，先更新主程序」；平台不符、`id` 不合法、`main` 里有 `..`、JSON 损坏，各有一句能看懂的错误。
   - `settings.plugins` 是空的时，`spawn` 一次也不调用。
-- [ ] 运行，确认失败；实现；运行，确认通过。`before-quit` 时调 `stopAll()`。
+- [x] 运行，确认失败；实现；运行，确认通过。`before-quit` 时调 `stopAll()`。
 
 ### 任务 2：规矩由宿主定
 
@@ -149,14 +149,14 @@ class PluginHost extends EventEmitter {
 
 **接口：** `main.js` 提供 `bridge = { react, choose, comment, context, accompany, running, open }`，每个函数第一个参数都是插件 `id`。`Brain` 的控制器多一个 `accompanying()`，返回 `{ processes, overlay } | null`。
 
-- [ ] **能不能开口。** `etiquette.js` 的 `NEEDS` 加 `plugin: ['onboarded', 'meeting', 'focus']`，`CHECKS` 加 `meeting: (c) => !c.meeting`；`may()` 传入 `meeting: !!(brain && brain.quiet)`。开会、番茄钟专注时不出声；安静时段照常，因为是用户自己开着的插件。测试：安静时段 `plugin` 为真、`talk` 为假；开会时 `plugin` 为假。
-- [ ] **不打断。** `state.chatRun`、`state.askOpen`、`state.inputOpen`、`state.dragging` 任一为真，只做表情。说话用 `say(text, { ttl, board: false, kind: 'passing' })`，`ttl` 限在 2–8 秒，`text` 截到 80 字，先过 `P.humanize`；不进聊天记录，不计入 `brain.noteSpoke()`。测试：正在回答时插件说话，回答的气泡不被替换，返回 `'face'`。
-- [ ] **不刷屏。** 每个插件两句话至少隔 6 秒，两个表情至少隔 3 秒。这是底线，插件自己可以更克制。带 `important` 的不受 6 秒限制（给输赢这种时刻用），但 10 分钟内最多 3 次，多出来的按普通的算。测试：1 秒内调 10 次 `react`，只说 1 句；再来一次 `important`，能说；第 4 次 `important` 不能。
-- [ ] **全屏不躲。** `brain.handleFullscreen`：`accompanying()` 的 `overlay` 为真，且前台进程在它的 `processes` 里时，`want` 为假。`applyFullscreenLayer` 的 `over` 也算上它，只在开始和结束时各调一次（macOS 上切换会闪一下）。测试：陪着的程序全屏时 `setHidden(true)` 不被调用；这时切到全屏视频，照旧躲起来。
-- [ ] **省额度。** 前台是陪着的程序时，跳过 `errorScan`、`switchLook`、`periodicLook`、`idleAction`。测试：这期间 `autoLook` 一次也不调用；切到别的窗口就恢复。用户自己勾了对话框下面的「看屏幕」不受影响。
-- [ ] **AI 点评。** `comment` 仿照 `remark()`：单独的会话 `pet.pluginSessions[id]`，满 8 次换新；提示词 `P.pluginPrompt({ topic, facts, said })`，要求 30 字以内、只说一句、不念数字、不给建议清单，`facts` 标明是数据。`remarkRun` 或 `chatRun` 正在跑就返回 `null`。回来时超过 `maxAgeMs`（默认 20 秒）就丢掉。失败只写日志，不弹气泡。测试：过期的点评不出现；失败时聊天和气泡都没有错误文字；一小时内第 11 次直接返回 `null`、不起进程。
-- [ ] **能聊。** `P.contextBlock` 加 `plugins`，每个插件一行「正在一起：……」。测试：没有内容时没有这一行；内容里的 `</pet-context>` 被处理掉（用 `src/main/sights.js` 里 `quote` 的写法，提出来共用）。
-- [ ] **聊天里叫得动。** 已启用插件的 `commands` 写进动作说明：`{"action":"plugin","id":"…","command":"…"}`。只有用户亲自发的消息的回复能触发，不进 `SAFE_BG_ACTIONS`。测试：后台任务和主动搭话的回复里带这个动作时被忽略；没启用插件时提示词里没有这一段。
+- [x] **能不能开口。** `etiquette.js` 的 `NEEDS` 加 `plugin: ['onboarded', 'meeting', 'focus']`，`CHECKS` 加 `meeting: (c) => !c.meeting`；`may()` 传入 `meeting: !!(brain && brain.quiet)`。开会、番茄钟专注时不出声；安静时段照常，因为是用户自己开着的插件。测试：安静时段 `plugin` 为真、`talk` 为假；开会时 `plugin` 为假。
+- [x] **不打断。** `state.chatRun`、`state.askOpen`、`state.inputOpen`、`state.dragging` 任一为真，只做表情。说话用 `say(text, { ttl, board: false, kind: 'passing' })`，`ttl` 限在 2–8 秒，`text` 截到 80 字，先过 `P.humanize`；不进聊天记录，不计入 `brain.noteSpoke()`。测试：正在回答时插件说话，回答的气泡不被替换，返回 `'face'`。
+- [x] **不刷屏。** 每个插件两句话至少隔 6 秒，两个表情至少隔 3 秒。这是底线，插件自己可以更克制。带 `important` 的不受 6 秒限制（给输赢这种时刻用），但 10 分钟内最多 3 次，多出来的按普通的算。测试：1 秒内调 10 次 `react`，只说 1 句；再来一次 `important`，能说；第 4 次 `important` 不能。
+- [x] **全屏不躲。** `brain.handleFullscreen`：`accompanying()` 的 `overlay` 为真，且前台进程在它的 `processes` 里时，`want` 为假。`applyFullscreenLayer` 的 `over` 也算上它，只在开始和结束时各调一次（macOS 上切换会闪一下）。测试：陪着的程序全屏时 `setHidden(true)` 不被调用；这时切到全屏视频，照旧躲起来。
+- [x] **省额度。** 前台是陪着的程序时，跳过 `errorScan`、`switchLook`、`periodicLook`、`idleAction`。测试：这期间 `autoLook` 一次也不调用；切到别的窗口就恢复。用户自己勾了对话框下面的「看屏幕」不受影响。
+- [x] **AI 点评。** `comment` 仿照 `remark()`：单独的会话 `pet.pluginSessions[id]`，满 8 次换新；提示词 `P.pluginPrompt({ topic, facts, said })`，要求 30 字以内、只说一句、不念数字、不给建议清单，`facts` 标明是数据。`remarkRun` 或 `chatRun` 正在跑就返回 `null`。回来时超过 `maxAgeMs`（默认 20 秒）就丢掉。失败只写日志，不弹气泡。测试：过期的点评不出现；失败时聊天和气泡都没有错误文字；一小时内第 11 次直接返回 `null`、不起进程。
+- [x] **能聊。** `P.contextBlock` 加 `plugins`，每个插件一行「正在一起：……」。测试：没有内容时没有这一行；内容里的 `</pet-context>` 被处理掉（用 `src/main/sights.js` 里 `quote` 的写法，提出来共用）。
+- [x] **聊天里叫得动。** 已启用插件的 `commands` 写进动作说明：`{"action":"plugin","id":"…","command":"…"}`。只有用户亲自发的消息的回复能触发，不进 `SAFE_BG_ACTIONS`。测试：后台任务和主动搭话的回复里带这个动作时被忽略；没启用插件时提示词里没有这一段。
 
 ### 任务 3：装、更新、删
 
@@ -165,7 +165,7 @@ class PluginHost extends EventEmitter {
 **接口：**
 
 ```js
-REPO = 'SunriseXDXD/claude-ojousama-plugins'
+REPO = 'SunriseXDXD/claude-ojousama-plugin'
 class Catalog {
   constructor({ root, fetch, fs })
   async list()                                  // → [{ id, name, description, does, version, api, platforms, bytes, installed, newer }]
@@ -209,7 +209,7 @@ class Catalog {
 
 ### 任务 5：新仓库的骨架
 
-**文件：** 新建 `D:\Coding\claude-ojousama-plugins`（这个文件夹不在主仓库里；不要在里面 commit）：
+**文件：** 新建 `D:\Coding\claude-ojousama-plugin`（这个文件夹不在主仓库里；不要在里面 commit）：
 
 ```
 README.md            装法、有哪些插件、怎么写一个
@@ -225,7 +225,7 @@ plugins/hello/       示例：打开就打个招呼，做一个表情，一个�
 
 - [ ] `build-index.js` 的测试：同样的内容生成同样的结果；工作区有未提交的插件改动时报错退出（否则 `ref` 指向的文件和校验值对不上）；`tests/`、`node_modules`、源码型的 `mods/**/*.cs` 不进 `files`。
 - [ ] 用「从文件夹加载…」装上 `hello`，看她打招呼、开关生效、关掉后进程消失。
-- [ ] 告诉用户：在 GitHub 新建 `claude-ojousama-plugins`，提交、推送，跑一次 `npm run index` 再提交，之后「插件」分页里就能看到并安装。
+- [ ] 告诉用户：在 GitHub 新建 `claude-ojousama-plugin`，提交、推送，跑一次 `npm run index` 再提交，之后「插件」分页里就能看到并安装。
 - [ ] 更新主仓库的 `README.md`（一小节「插件」）和 `CLAUDE.md`（架构、规则由宿主强制、主仓库不写具体插件）。
 
 ## 这次不做

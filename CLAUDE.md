@@ -116,7 +116,7 @@ This file summarises a long claude.ai session (Nov–Dec 2026) that built most o
 - The panel stays simple: her, one text box, one menu. New features go into an existing page, not a new menu entry.
 - She talks like a person, not a narrator or a to-do reminder, and explains like a patient teacher (see TALK / TEACH).
 - Under the input there are two checkboxes, 看屏幕 and 看剪贴板: while ticked, chat takes both into account.
-- Playing games is a plugin, not part of this repo: plugins live in a separate repo (`claude-ojousama-plugins`). Plans:
+- Playing games is a plugin, not part of this repo: plugins live in a separate repo (`claude-ojousama-plugin`). Plans:
   `docs/plans/2026-12-24-plugin-host.md` first, then `docs/plans/2026-12-24-game-companion.md`.
 - README puts installation first; sprite customisation is documented under 🎨 自定义她的形象.
 

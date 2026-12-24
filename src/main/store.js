@@ -65,6 +65,7 @@ const DEFAULTS = {
     stockWatch: [], // the user's own US tickers
     stockDropPct: 10, // below the 1-month high by this much (or 0.7x in 5 trading days) = a rapid drop
     stockColors: T('red-up', 'green-up'), // red-up (红涨绿跌, the Chinese convention) | green-up (the US one)
+    plugins: {}, // id -> { enabled, values: its settings, linked: a folder to run it from while it is being made }
   },
   update: { checkedAt: 0, latest: null, error: '', notifiedVersion: '', skipVersion: '', laterUntil: 0 },
   pet: { x: null, y: null, affection: 0, mood: 0, lastGreetDay: '', lastNightNag: '', lastNoteDay: '', lastSummaryDay: '', screenPauseUntil: 0, lastRainDay: '', lastGiftAt: 0, panelSize: null },

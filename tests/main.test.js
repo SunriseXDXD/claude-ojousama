@@ -43,6 +43,7 @@ class FakeRun extends EventEmitter {
 }
 const electron = {
   pick: {},
+  shell: {},
   app: { commandLine: { appendSwitch() {} }, setAppUserModelId() {}, requestSingleInstanceLock: () => false, quit() {}, getPath: () => __dirname },
   powerMonitor: { getSystemIdleTime: () => 0 },
   BrowserWindow: FakeWindow,
@@ -81,6 +82,7 @@ globalThis.testMain = {
   setPanel(w) { panelWin = w },
   setChatWith, setSense(x) { const old = screenSense; screenSense = x; return old }, setBrain(b) { brain = b },
   setBoard(b) { board = b },
+  setPlugins(p) { plugins = p }, pluginBridge, pluginGone, applyFullscreenLayer,
   holdBubble, bubbleTick, startPomodoro, stopPomodoro, pomoTick, onDisplayChange, refreshBase,
   setPet(w, m) { petWin = w; motion = m }, setUpdater(u) { updater = u }, petSize,
   initialize(data, sense) {
@@ -826,6 +828,240 @@ main.initialize(data, sense)
     main.setSettings({ chatScreen: false, chatClipboard: false })
     main.setSense(sense)
     fs.rmSync(shot, { force: true })
+  }
+  // Plugins: the app decides when they may speak, whatever they ask for.
+  {
+    vm.runInContext('globalThis.skew = 0; { const now = Date.now; Date.now = () => now() + skew }', context)
+    const later = (ms) => (context.skew += ms)
+    const B = main.pluginBridge
+    const st = main.state
+    const cmds = [], levels = [], opened = [], told = []
+    const win = new FakeWindow({})
+    win.webContents.send = (_ch, cmd) => cmds.push(cmd)
+    win.setAlwaysOnTop = (_on, l) => levels.push(l)
+    main.setPet(win, { busy: false })
+    const says = () => cmds.filter((c) => c.type === 'say').map((c) => c.text)
+    const fakeBrain = { quiet: false, hidden: false, fg: null, isQuiet: () => fakeBrain.quiet, level: () => ({ looksPerHour: 0 }), noteSpoke: () => assert.fail('a plugin does not use up her own talking budget') }
+    main.setBrain(fakeBrain)
+    const manifest = { links: ['https://github.com/YuuLuo/', 'steam://rungameid/2868840'], commands: [{ id: 'play', zh: '让她来打一局', en: 'Have her play' }] }
+    let running = [{ id: 'g', enabled: true, status: 'running', manifest }]
+    main.setPlugins({ view: () => running, command: (...a) => (told.push(a), true) })
+    electron.shell.openExternal = async (u) => opened.push(u)
+    const settings = structuredClone(data.settings), chatNow = data.chat
+    Object.assign(data.settings, { onboarded: true, proactive: false, quietStart: '00:00', quietEnd: '23:59', showOverFullscreen: false })
+    data.chat = { sessionId: null, messages: [] }
+    main.hush()
+    st.inputOpen = false
+    const quiet = () => (main.hush(), later(20000), (cmds.length = 0))
+    quiet()
+
+    // At any hour (the user switched it on), but not in a meeting and not while they focus.
+    assert.equal(await B.react('g', { anim: 'happy', text: '这一下漂亮。' }), 'said')
+    assert.deepEqual(says(), ['这一下漂亮。'])
+    assert.deepEqual([cmds.find((c) => c.type === 'say').kind, data.chat.messages.length], ['passing', 0], 'nothing for the conversation')
+    quiet()
+    fakeBrain.quiet = true
+    assert.equal(await B.react('g', { anim: 'happy', text: '开会呢。' }), 'face')
+    fakeBrain.quiet = false
+    quiet()
+    main.startPomodoro(25)
+    quiet()
+    assert.equal(await B.react('g', { anim: 'happy', text: '专注呢。' }), 'face')
+    assert.deepEqual(says(), [])
+    main.stopPomodoro(true)
+    quiet()
+
+    // Nothing the user is reading, writing or being asked is pushed aside.
+    for (const key of ['chatRun', 'askOpen', 'inputOpen', 'dragging', 'pumping']) {
+      quiet()
+      st[key] = true
+      assert.equal(await B.react('g', { anim: 'happy', text: '打断一下。' }), key === 'dragging' ? 'quiet' : 'face', key)
+      assert.equal(await B.choose('g', { text: '要吗？', buttons: [{ id: 'a', label: 'A' }] }), null, key)
+      st[key] = key === 'chatRun' || key === 'askOpen' ? null : false
+      assert.deepEqual(says(), [], key)
+    }
+    quiet()
+    main.handleChatEvent({ type: 'text', text: '正在回答你' })
+    st.chatRun = {}
+    const live = st.liveId
+    assert.equal(await B.react('g', { anim: 'happy', text: '插一句。', important: true }), 'face')
+    assert.equal(st.liveId, live, 'the answer keeps its bubble')
+    st.chatRun = null
+    main.say('这是给你的完整回答，慢慢看。')
+    assert.equal(await B.react('g', { text: '又插一句。' }), 'quiet', 'a finished answer is still being read')
+    assert.equal(says().at(-1), '这是给你的完整回答，慢慢看。')
+    quiet()
+    st.hidden = true
+    assert.equal(await B.react('g', { anim: 'happy', text: '看不见我。' }), 'quiet')
+    st.hidden = false
+
+    // Not a stream of chatter.
+    quiet()
+    const burst = []
+    for (let i = 0; i < 10; i++) burst.push(await B.react('g', { anim: 'happy', text: `第 ${i} 句话。` }))
+    assert.deepEqual([burst[0], new Set(burst.slice(1)), says().length], ['said', new Set(['quiet']), 1])
+    assert.equal(cmds.filter((c) => c.type === 'anim' && c.mode === 'once').length, 1, 'one face')
+    const big = []
+    for (let i = 0; i < 4; i++) big.push(await B.react('g', { text: `赢了第 ${i} 次！`, important: true }))
+    assert.deepEqual(big, ['said', 'said', 'said', 'quiet'], 'three big moments, then like any other')
+    assert.equal(await B.react('other', { text: '另一个插件。' }), 'said', 'each plugin has its own count')
+    later(3100)
+    assert.equal(await B.react('g', { anim: 'happy', text: '太快了。' }), 'face')
+    later(3000)
+    assert.equal(await B.react('g', { text: '现在可以。' }), 'said')
+    later(10 * 60000)
+    assert.equal(await B.react('g', { text: '新的一轮。', important: true }), 'said')
+
+    // What it says is cut to size; rubbish does no harm.
+    quiet()
+    await B.react('g', { text: '啊'.repeat(200), ttl: 99999 })
+    const cut = cmds.find((c) => c.type === 'say')
+    assert.deepEqual([[...cut.text].length, cut.ttl], [80, 8000])
+    quiet()
+    await B.react('g', { text: '短。', ttl: 1 })
+    assert.equal(cmds.find((c) => c.type === 'say').ttl, 2000)
+    quiet()
+    assert.equal(await B.react('g', { text: '你正在玩游戏。' }), 'quiet', 'announcing is cut here as well')
+    for (const odd of [undefined, null, 3, {}, { anim: 'no-such' }, { anim: 'constructor' }, { text: { a: 1 } }]) assert.equal(await B.react('g', odd), 'quiet')
+    assert.deepEqual(says(), [])
+
+    // A question: three buttons at most, null when it isn't answered.
+    quiet()
+    const asked = B.choose('g', { text: '我来打？', buttons: ['a', 'b', 'c', 'd'].map((id) => ({ id, label: id })) })
+    assert.deepEqual(cmds.find((c) => c.type === 'say').buttons.map((b) => b.id), ['a', 'b', 'c'])
+    st.pendingSay.get(st.askOpen)('b')
+    assert.equal(await asked, 'b')
+    quiet()
+    const replaced = B.choose('g', { text: '我来打？', buttons: [{ id: 'a', label: 'A' }] })
+    main.say('提醒：开会了。')
+    assert.equal(await replaced, null)
+    quiet()
+    const orphan = B.choose('g', { text: '我来打？', buttons: [{ id: 'a', label: 'A' }] })
+    main.pluginGone('g')
+    assert.deepEqual([await orphan, cmds.at(-1).type], [null, 'hush'], 'nobody is left to hear the answer')
+
+    // Over the full-screen game: the window layer changes once at the start and once at the end.
+    levels.length = 0
+    B.accompany('g', { processes: ['Slay.exe'], overlay: true })
+    B.accompany('g', { processes: ['slay'], overlay: true })
+    fakeBrain.fg = { process: 'slay' }
+    assert.deepEqual([main.controller.accompanying().overlay, [...main.controller.accompanying().processes]], [true, ['slay']])
+    B.accompany('other', { processes: ['chess'], overlay: false })
+    fakeBrain.fg = { process: 'Chess' }
+    assert.equal(main.controller.accompanying().overlay, false, 'the one whose program is in front')
+    B.accompany('g', null)
+    main.pluginGone('other')
+    assert.equal(main.controller.accompanying(), null)
+    assert.deepEqual(levels, ['screen-saver', 'floating'])
+    B.accompany('g', { processes: ['slay'], overlay: true })
+    main.pluginGone('g')
+    assert.deepEqual([main.controller.accompanying(), levels.length], [null, 4], 'a plugin that ends leaves nothing behind')
+
+    // Which programs run, and links from its own list only.
+    const names = []
+    const old = main.setSense({ processWindows: async (n) => (names.push([...n]), n.includes('slay') ? [{ process: 'slay' }] : []) })
+    assert.deepEqual([await B.running('g', ['Slay.exe']), await B.running('g', ['nope']), await B.running('g', ['*'])], [true, false, false])
+    assert.deepEqual(names, [['slay'], ['nope']], 'no wildcards')
+    main.setSense(old)
+    await B.open('g', 'https://github.com/YuuLuo/spire')
+    await B.open('g', 'steam://rungameid/2868840')
+    for (const url of ['https://github.com/other', 'https://github.com/YuuLuo/../other', 'https://github.com/YuuLuo/%2e%2e/other', 'file:///C:/x.exe', 'https://github.com.evil.net/YuuLuo/', '', null]) await assert.rejects(async () => B.open('g', url), /links/, String(url))
+    assert.deepEqual(opened, ['https://github.com/YuuLuo/spire', 'steam://rungameid/2868840'])
+
+    // A remark from the AI core: its own session, once every two minutes, ten an hour; late or failed ones are dropped.
+    quiet()
+    FakeRun.nextResult = { ok: true, final: '这牌你也敢拿？', sessionId: 'claude:p1' }
+    let n = runs.length
+    assert.equal(await B.comment('g', { topic: '选牌', facts: { card: '重击' } }), '这牌你也敢拿？')
+    assert.deepEqual([runs.length - n, runs.at(-1).options.tools, says().at(-1)], [1, 'none', '这牌你也敢拿？'])
+    assert.match(runs.at(-1).options.prompt, /重击/)
+    assert.deepEqual(JSON.parse(JSON.stringify(data.pet.pluginSessions.g)), { sessionId: 'claude:p1', count: 1 })
+    assert.equal(await B.comment('g', { topic: '马上又来' }), null)
+    assert.equal(runs.length - n, 1, 'too soon: no process')
+    quiet()
+    later(120000)
+    assert.equal(await B.comment('g', { topic: '第二次' }), '这牌你也敢拿？')
+    assert.equal(runs.at(-1).options.sessionId, 'claude:p1', 'goes on in its session')
+    for (const key of ['chatRun', 'remarkRun']) {
+      quiet()
+      later(120000)
+      st[key] = { kill() {} }
+      n = runs.length
+      assert.equal(await B.comment('g', { topic: key }), null)
+      assert.equal(runs.length, n, key)
+      st[key] = null
+    }
+    data.pet.pluginSessions.g.count = 8
+    await B.comment('g', { topic: '满了' })
+    assert.equal(runs.at(-1).options.sessionId, null, 'a new session after eight')
+    // too late
+    quiet()
+    later(120000)
+    FakeRun.hang = true
+    const late = B.comment('g', { topic: '慢', maxAgeMs: 5000 })
+    later(6000)
+    runs.at(-1).emit('done', { ok: true, final: '早就过去了。', sessionId: 'claude:p1' })
+    assert.equal(await late, null)
+    quiet()
+    later(120000)
+    const slow = B.comment('g', { topic: '更慢', maxAgeMs: 30 })
+    assert.equal(await slow, null)
+    assert.equal(runs.at(-1).killed, true, 'nobody waits for it any more')
+    assert.equal(st.remarkRun, null)
+    // the plugin is switched off while she thinks
+    quiet()
+    later(120000)
+    const left = B.comment('g', { topic: '走了' })
+    main.pluginGone('g')
+    runs.at(-1).emit('done', { ok: true, final: '人呢？', sessionId: 'claude:p1' })
+    assert.equal(await left, null)
+    FakeRun.hang = false
+    // failed
+    quiet()
+    later(120000)
+    FakeRun.nextResult = { ok: false, error: 'API Error: 403' }
+    assert.equal(await B.comment('g', { topic: '坏了' }), null)
+    assert.deepEqual([says(), data.chat.messages.length, data.pet.pluginSessions.g], [[], 0, undefined], 'only in the log; the next one starts afresh')
+    // ten an hour
+    FakeRun.nextResult = { ok: true, final: '嗯，有意思。', sessionId: 'claude:p2' }
+    later(3600000)
+    n = runs.length
+    const hour = []
+    for (let i = 0; i < 11; i++) {
+      quiet()
+      later(130000)
+      hour.push(await B.comment('g', { topic: 't' + i }))
+    }
+    assert.deepEqual([hour.filter(Boolean).length, hour[10], runs.length - n], [10, null, 10])
+
+    // Chat: she knows what they are doing together, and what she can be told to do. Only the user's own words do it.
+    quiet()
+    B.context('g', '尖塔 2，第 3 层。' + '长'.repeat(900))
+    FakeRun.nextResult = { ok: true, final: '来了。\n```pet\n{"action":"plugin","id":"g","command":"play"}\n```', sessionId: 'claude:c' }
+    await main.chatTurn({ text: '你来打一把', typed: true })
+    const context1 = runs.at(-1).options.prompt.match(/正在一起：(.*)/)[1]
+    assert.ok(context1.includes('第 3 层') && context1.length < 660, 'cut to 600')
+    assert.match(runs.at(-1).options.persona, /"id":"g","command":"play"/)
+    assert.deepEqual(told, [['g', 'play']])
+    await main.chatTurn({ text: '一个按钮' })
+    assert.doesNotMatch(runs.at(-1).options.persona, /"action":"plugin"/)
+    await main.remark()
+    await main.runActions([{ action: 'plugin', id: 'g', command: 'play' }])
+    assert.equal(told.length, 1, 'not from a button, a remark or a background job')
+    assert.equal(data.chat.messages.at(-1).role, 'note', 'and she owns up to it')
+    running = []
+    B.context('g', '')
+    await main.chatTurn({ text: '还在吗', typed: true })
+    assert.doesNotMatch(runs.at(-1).options.prompt, /正在一起/)
+    assert.doesNotMatch(runs.at(-1).options.persona, /"action":"plugin"/)
+
+    FakeRun.nextResult = null
+    main.hush()
+    main.setPlugins(undefined)
+    main.setBrain(undefined)
+    data.settings = settings
+    data.chat = chatNow
+    context.skew = 0
   }
   console.log('PASS main Claude backend, manual-image, capability, held-feeling, blackboard, artifacts, per-core chat and desktop-mode integration')
 })().catch(error => { console.error(error); process.exitCode=1 })
