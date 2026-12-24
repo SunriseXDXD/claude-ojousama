@@ -6,7 +6,7 @@
 // small idle action (incl. sitting on the taskbar edge or climbing onto your window).
 // Talking is rate-limited per autonomy level and backs off when she keeps being ignored.
 const senses = require('./senses')
-const { LINES, pick, me: ME } = require('./persona')
+const { LINES, pick, line } = require('./persona')
 const { T } = require('./i18n')
 
 const SEC = 1000
@@ -285,7 +285,7 @@ class Brain {
     pet.once('stretch', 3)
     pet.logActivity('look', T(`你已经连续用 ${s.proc} ${mins} 分钟了，提醒休息`, `You've used ${s.proc} for ${mins} min straight; suggested a break`))
     pet
-      .say(T(`已经连续用 ${pet.appName(s.proc)} ${mins} 分钟了。起来伸个懒腰——才不是担心你。`, `${mins} minutes straight in ${pet.appName(s.proc)}. Get up and stretch — not that I'm worried about you.`), {
+      .say(line('rest', { app: pet.appName(s.proc), n: mins }), {
         ttl: 20000,
         buttons: [
           { id: 'rest', label: T('休息 5 分钟', 'Rest 5 min') },
@@ -327,7 +327,7 @@ class Brain {
     if (now - this.lastSongSaid > 20 * MIN && Math.random() < 0.6 && this.canSpeak()) {
       this.lastSongSaid = now
       this.noteSpoke()
-      pet.say(T(`在听《${song}》？……品味还行，${ME()}也跟着晃一下♪`, `Listening to "${song}"? …Decent taste. I'll sway along a little ♪`), { ttl: 5000 })
+      pet.say(line('song', { song }), { ttl: 5000 })
     }
     return true
   }

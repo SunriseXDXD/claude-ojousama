@@ -81,6 +81,7 @@ npm run install-app      # 构建并安装到当前用户目录，然后启动
 
 | | |
 |---|---|
+| 🧑‍🏫 **讲东西像老师** | 问她不懂的，她先用一句大白话说明白，再拿个小例子一步步带你走，点出最容易想岔的地方，最后留个小问题给你试。长的讲解写在她身边的黑板上，边看边答。 |
 | 👀 **真的会看屏幕** | 把你正在用的窗口截图（长边不超过 1280px），连同本地 OCR 识别出的文字一起交给模型看。她能指出代码里的 bug、点评你在看的东西，或者把屏幕上的截止时间记成待办。 |
 | 🧠 **自己拿主意** | 你切换窗口、隔一阵子、屏幕上出现报错、你复制了内容、你久坐、你回来时，她都会自己判断要不要开口。说了没人理就自动少说；你在打字时不插话。 |
 | 🛠️ **帮忙是真的帮** | 点「好呀」之后，她只做气泡里写的那件事，交给 Claude Code 在后台完成，做完把结果直接说给你听。 |
@@ -493,6 +494,7 @@ Install a platform build from GitHub Releases, or from source with Node.js 22.12
 - **Background work of her own**: a morning brief, a read-only pulse of recently changed projects in your work folder, a daily tip about what you worked on, each said once and never nagged.
 - **Sits on your windows**: she finds the visible top edges of your windows, sits there swinging her legs, strolls along the edge, hops between windows, rides along when you move her window, and falls when there is no room left to sit.
 - **Reminders that come back**, a sticky-note todo list she drags onto your desktop, long-running goals with scheduled check-ins, Downloads tidying with undo, a daily summary, weather, moods, pranks and 47 animations.
+- **Explains like a teacher**: one plain sentence first, then a small example worked step by step, the spot where people usually go wrong, and a small question for you to try.
 - **A blackboard and artifacts**: long replies and the diffs of files she edits go on a blackboard she pulls out beside her. She decides for herself when something is better as an artifact than as text: say "play chess with me" and you get a board you can click to play against her, with her reacting in her bubble; tools, charts and documents worth keeping work the same way, and asking for changes revises the artifact in place. An artifact runs on the blackboard in an isolated sandbox without network access and is kept on the panel's Artifacts page, where you can preview, copy, save, open in a browser or delete it.
 - **Privacy controls**: a block list (password managers, banking, private windows, chat and mail apps by default), a per-behaviour auto/ask/off rule, a one-hour pause, and temporary screenshots deleted right after use. Screen content is sent to the model provider Claude Code is configured to use. Her own unattended runs (looks, reflection, briefs, workspace pulse) use `--restricted --safe-mode` with no tools, or read-only file tools confined to the work folder.
 

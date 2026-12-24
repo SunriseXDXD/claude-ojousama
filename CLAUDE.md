@@ -33,8 +33,15 @@ This file summarises a long claude.ai session (Nov–Dec 2026) that built most o
 - Characters: `characters/ojousama.js` (Claude 大小姐, tsundere, 本小姐, signs notes 小克), `dragon.js` (ChatGPT 龙娘,
   gentle white dragon), `whale.js` (DeepSeek 鲸鱼娘, 本鱼 / 鱼片, hates "大肥鱼"). Each has identity zh/en, line banks
   with identical keys, name/me/sign/voice, sprites dir. Switching core switches character, sprites, tray icon, avatar.
-- `persona.js` — shared RULES_ZH/EN + action protocol + current character. Rules are JS template literals: escape
+- `persona.js` — how she chats (TALK), how she explains things (TEACH), RULES_ZH/EN, action protocol + current character. Rules are JS template literals: escape
   backticks (``\`\`\`\``) when editing. Use `P.me()`, `P.name()`, `P.voice()`, `P.sign()` in strings, never hard-coded 本小姐.
+- Her way of talking: TALK/TEACH rules plus each character's own ✗/✓ examples (`talk`, `teach` in `characters/*.js`; the
+  examples matter more than the rules). What she says on her own (looks, `remarkPrompt`) gets `contextBlock({ casual: true })`
+  (no to-dos/goals unless due within 2 h), her latest lines (`state.saidLately`) and passes `P.humanize()`, which cuts
+  "你正在看…" announcing and "看够了就去复习" chores and leaves '' (= say nothing) when nothing else is in the line.
+  `P.pick` goes through a line bank before repeating; `P.line(key, vars)` fills a bank line's `{blanks}`. Lines that show
+  character belong in the banks, not in main.js.
+- `bond.js` — affection → five steps with a name; the step's `how` goes into the prompt, the hearts into the panel.
 - `store.js` — settings + data (`chat` = current core's conversation, `chats` = other cores' conversations by backend
   id, `artifacts`). Unknown backend resets to claude.
   Writes are atomic and never throw (`flush()` returns false and retries; `close()` on quit). `pet-data.bak.json` is an
@@ -73,6 +80,7 @@ This file summarises a long claude.ai session (Nov–Dec 2026) that built most o
 - Looks (screen glances) are added to chat context. Held emotions persist until the user interacts.
 - US stock watch (3×/trading day + manual), long-term risers that dropped sharply, compared with 1m / 6m / 1y.
 - Each AI core keeps its own chat history; switching cancels a running reply (`state.chatEpoch` guard).
+- She talks like a person, not a narrator or a to-do reminder, and explains like a patient teacher (see TALK / TEACH).
 - README puts installation first; sprite customisation is documented under 🎨 自定义她的形象.
 
 ## Sprites pipeline (tools/)
