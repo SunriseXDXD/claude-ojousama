@@ -6,7 +6,7 @@ const fs = require('fs')
 const os = require('os')
 const path = require('path')
 const { spawnSync } = require('child_process')
-const { SourceUpdater, INFO_FILE } = require('../src/main/source-update')
+const { SourceUpdater, spawnDetached, INFO_FILE } = require('../src/main/source-update')
 const { writeBuildInfo } = require('../tools/build-app')
 
 const tmp = fs.mkdtempSync(path.join(os.tmpdir(), 'ojousama-source-update-'))
@@ -48,7 +48,7 @@ const commit = (cwd, file, text, msg) => {
 
     assert.equal(SourceUpdater.load(path.join(tmp, 'nowhere')), null, 'no build-info: a release download')
     const logFile = path.join(tmp, 'update.log')
-    const u = SourceUpdater.load(appDir, { logFile })
+    const u = SourceUpdater.load(appDir, { logFile, platform: 'linux' })
     assert.ok(u, 'built from a checkout that is still here')
     assert.equal(u.current, info.commit.slice(0, 7))
     assert.equal(await u.check(), null, 'nothing new yet')
@@ -92,6 +92,42 @@ const commit = (cwd, file, text, msg) => {
     assert.equal((await u.apply((s) => steps.push(s))).depsChanged, true)
     assert.deepEqual(steps, ['pull', 'deps', 'build'])
     assert.deepEqual(fs.readFileSync(npmLog, 'utf8').trim().split('\n'), ['install', 'run install-app -- --no-launch'])
+
+    // Windows: the installer stops the running app, so it runs on its own and opens the new one itself.
+    {
+      commit(other, 'w.txt', 'w', 'For Windows')
+      git(other, 'push', '-q', 'origin', 'main')
+      fs.writeFileSync(npmLog, '')
+      const started = []
+      const w = SourceUpdater.load(appDir, { logFile, platform: 'win32', spawnDetached: async (exe, args, opts) => started.push({ exe, args, opts }) })
+      steps.length = 0
+      const r = await w.apply((s) => steps.push(s))
+      assert.equal(r.handoff, true)
+      assert.equal(r.to, git(other, 'rev-parse', '--short=7', 'HEAD'))
+      assert.deepEqual(steps, ['pull', 'build'])
+      assert.equal(fs.readFileSync(npmLog, 'utf8'), '', 'npm run install-app would be killed together with the app')
+      assert.equal(started.length, 1)
+      assert.match(started[0].exe, /powershell/i)
+      assert.ok(started[0].args.includes(path.join(source, 'install.ps1')) && started[0].args.includes('-Launch'))
+      assert.equal(started[0].opts.cwd, source)
+      assert.equal(w.updating, false)
+      // The installer that can't be started is a failed update, and the app stays open.
+      const broken = SourceUpdater.load(appDir, { logFile, platform: 'win32', spawnDetached: async () => { throw new Error('no powershell') } })
+      await assert.rejects(broken.apply(), /no powershell/)
+      // install.ps1 run by hand records no npm: npm's own script beside node is used (node refuses to start npm.cmd).
+      const nodeDir = path.join(tmp, 'nodejs')
+      const cli = path.join(nodeDir, 'node_modules', 'npm', 'bin', 'npm-cli.js')
+      fs.mkdirSync(path.dirname(cli), { recursive: true })
+      fs.writeFileSync(cli, '')
+      fs.writeFileSync(path.join(nodeDir, 'node.exe'), '')
+      const node = path.join(nodeDir, 'node.exe')
+      assert.deepEqual(new SourceUpdater({ info: { ...info, npm: '', node }, platform: 'win32' }).npm(), [node, [cli]])
+      // The real thing: starts, writes to the update log, doesn't tie itself to this process.
+      await spawnDetached(process.execPath, ['-e', 'console.log("installer says hi")'], { cwd: tmp, env: process.env, logFile })
+      for (let i = 0; i < 50 && !/installer says hi/.test(fs.readFileSync(logFile, 'utf8')); i++) await new Promise((r) => setTimeout(r, 100))
+      assert.match(fs.readFileSync(logFile, 'utf8'), /installer says hi/)
+      await assert.rejects(spawnDetached(path.join(tmp, 'missing.exe'), [], { cwd: tmp, env: process.env }), /ENOENT/)
+    }
 
     // Local commits that GitHub doesn't have: no fast-forward, nothing is built.
     commit(source, 'local.txt', 'mine', 'Local work')

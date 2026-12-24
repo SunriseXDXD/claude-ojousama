@@ -4,38 +4,68 @@
     <meta charset="utf-8" />
     <meta http-equiv="Content-Security-Policy" content="default-src 'self' file:; img-src 'self' file: data:; style-src 'self' file: 'unsafe-inline'; script-src 'self' file:" />
     <title>Claude Ojousama</title>
+    <link rel="stylesheet" href="vendor/katex/katex.min.css" />
     <link rel="stylesheet" href="panel.css" />
   </head>
   <body>
-    <header>
-      <img src="../../assets/icon.png" alt="" class="avatar" />
-      <div class="title">
-        <b id="char-name">Claude Ojousama</b>
-        <span><span id="status">在线</span> <span id="mood" class="muted"></span></span>
-      </div>
-      <nav>
-        <button data-tab="chat" class="active">聊天</button>
-        <button data-tab="artifacts">作品</button>
-        <button data-tab="todos">待办</button>
-        <button data-tab="goals">目标</button>
-        <button data-tab="stocks">美股</button>
-        <button data-tab="tasks">任务</button>
-        <button data-tab="activity">动态</button>
-        <button data-tab="growth">成长</button>
-        <button data-tab="settings">设置</button>
-      </nav>
-    </header>
+    <div id="scene" aria-hidden="true"><i></i><i></i></div>
+    <canvas id="air" aria-hidden="true"></canvas>
+    <canvas id="actor" aria-hidden="true"></canvas>
+    <div id="cg" aria-hidden="true"></div>
+    <div id="drag" aria-hidden="true"></div>
 
-    <main>
-      <section id="tab-chat" class="tab active">
+    <main id="stage">
+      <div id="choices" role="group" aria-label="选项" hidden></div>
+
+      <section id="talk" class="glass" aria-label="对话">
+        <div id="plate" class="plate"><b id="char-name">Claude Ojousama</b><span id="plate-hearts" class="hearts" aria-hidden="true"></span></div>
+        <span id="status" role="status">在线</span>
+        <p id="asked" hidden></p>
+        <div id="line" tabindex="0" aria-live="polite"></div>
+        <span id="next" aria-hidden="true"></span>
+        <button type="button" id="open-lesson" hidden>看黑板</button>
+      </section>
+
+      <form id="say" class="glass">
+        <textarea id="chat-input" rows="1" aria-label="对她说" placeholder="对她说点什么…"></textarea>
+        <button type="button" id="chat-cancel" hidden>停止</button>
+        <button type="submit" id="chat-send" class="primary">说</button>
+      </form>
+
+      <div id="with" role="group" aria-label="聊天时给她参考">
+        <label title="每条消息都附上你正在用的窗口的截图，会多用一些额度"><input type="checkbox" id="with-screen" />看屏幕</label>
+        <label title="每条消息都附上你复制的文字或图片；像密码的不会给她"><input type="checkbox" id="with-clipboard" />看剪贴板</label>
+        <span id="with-note"></span>
+      </div>
+
+      <nav id="menu" class="glass" aria-label="菜单">
+        <button type="button" data-menu="log">回想</button>
+        <button type="button" data-menu="notes">手帐</button>
+        <button type="button" data-menu="artifacts">作品</button>
+        <button type="button" data-menu="bond">羁绊</button>
+        <button type="button" data-menu="settings">设置</button>
+      </nav>
+    </main>
+
+    <aside id="drawer" class="glass" aria-labelledby="drawer-title" hidden>
+      <header>
+        <h2 id="drawer-title"></h2>
+        <div id="subtabs" role="group" aria-label="分页"></div>
+        <button type="button" id="drawer-close" title="回到她身边（Esc）" aria-label="回到她身边（Esc）">✕</button>
+      </header>
+
+      <section id="tab-lesson" class="tab">
+        <article id="lesson" class="md"></article>
+      </section>
+
+      <section id="tab-chat" class="tab">
         <div id="messages"></div>
-        <div class="composer">
-          <textarea id="chat-input" rows="2" placeholder="Enter 发送 · Shift+Enter 换行 · /task 后台任务 · /todo 记待办"></textarea>
-          <div class="row">
-            <button id="chat-send" class="primary">发送</button>
-            <button id="chat-cancel">停止</button>
-            <button id="chat-new">新对话</button>
-          </div>
+        <div id="history" hidden>
+          <ul id="history-list" class="list"></ul>
+        </div>
+        <div class="row log-tools">
+          <button id="chat-new">新对话</button>
+          <button id="chat-history" aria-expanded="false">以前的对话</button>
         </div>
       </section>
 
@@ -110,7 +140,7 @@
 
       <section id="tab-tasks" class="tab">
         <h3>后台任务</h3>
-        <p class="muted">交给 Claude Ojousama 在后台慢慢做，完成后会通知你。每个任务使用独立会话。</p>
+        <p class="muted" id="task-hint">交给她在后台慢慢做，完成后会通知你。每个任务使用独立会话。</p>
         <form id="task-form">
           <textarea id="task-text" rows="3" placeholder="例如：把 Downloads 里的图片按月份整理成文件夹，并汇报整理结果" required></textarea>
           <div class="row"><span class="grow"></span><button class="primary">开始任务</button></div>
@@ -140,7 +170,7 @@
           <div id="sd-compare" class="compare"></div>
           <p id="sd-level" class="stock-line"></p>
           <div class="row">
-            <button type="button" id="sd-analyze">让本小姐查查为什么跌</button>
+            <button type="button" id="sd-analyze">让她查查为什么跌</button>
             <span class="grow"></span>
             <button type="button" id="sd-close">收起图表</button>
           </div>
@@ -152,21 +182,23 @@
         <ul id="stock-all" class="list stocks"></ul>
         <p id="stock-errors" class="muted stock-errors"></p>
 
-        <h3>美股观察设置</h3>
-        <label class="check"><input data-key="stockAuto" type="checkbox" />每个美股交易日自动看 3 次</label>
-        <label>自动查看的时间（美东时间，逗号分隔）<input data-key="stockTimes" placeholder="10:00, 13:00, 16:15" /></label>
-        <p id="stock-local-times" class="muted"></p>
-        <label class="check"><input data-key="stockDefaultPool" type="checkbox" />包含默认观察池（约 125 家美国大公司）</label>
-        <label>自选美股（每行一个代码，例如 AAPL、BRK.B）
-          <textarea data-list="stockWatch" rows="3"></textarea>
-        </label>
-        <label>急跌标准：比 1 个月内最高价低多少（%）<input data-key="stockDropPct" type="number" min="3" max="50" /></label>
-        <label>涨跌颜色
-          <select data-key="stockColors">
-            <option value="red-up">红涨绿跌</option>
-            <option value="green-up">绿涨红跌</option>
-          </select>
-        </label>
+        <details class="fold">
+          <summary>美股观察设置</summary>
+          <label class="check"><input data-key="stockAuto" type="checkbox" />每个美股交易日自动看 3 次</label>
+          <label>自动查看的时间（美东时间，逗号分隔）<input data-key="stockTimes" placeholder="10:00, 13:00, 16:15" /></label>
+          <p id="stock-local-times" class="muted"></p>
+          <label class="check"><input data-key="stockDefaultPool" type="checkbox" />包含默认观察池（约 125 家美国大公司）</label>
+          <label>自选美股（每行一个代码，例如 AAPL、BRK.B）
+            <textarea data-list="stockWatch" rows="3"></textarea>
+          </label>
+          <label>急跌标准：比 1 个月内最高价低多少（%）<input data-key="stockDropPct" type="number" min="3" max="50" /></label>
+          <label>涨跌颜色
+            <select data-key="stockColors">
+              <option value="red-up">红涨绿跌</option>
+              <option value="green-up">绿涨红跌</option>
+            </select>
+          </label>
+        </details>
         <p class="muted">只看在美国主要交易所（Nasdaq、NYSE 等）上市、以美元交易的个股，ETF 和其他市场的代码会被跳过。数据来自 Yahoo Finance 的日线收盘价，交易时段内可能有约 15 分钟延迟。「价位」只和这只股票自己过去的价格比，不是估值。这里的一切都只是数据，不构成投资建议。</p>
       </section>
 
@@ -177,6 +209,11 @@
       </section>
 
       <section id="tab-growth" class="tab">
+        <div class="bond">
+          <b id="bond-name"></b>
+          <div id="bond-hearts" class="hearts" role="img"></div>
+          <p id="bond-line" class="muted"></p>
+        </div>
         <div class="lvl">
           <b id="lvl-name">Lv.1</b>
           <div class="bar"><div id="lvl-bar"></div></div>
@@ -191,50 +228,198 @@
         <ul id="diary-list" class="list diary"></ul>
         <h3>她最近学了</h3>
         <ul id="learn-list" class="chips"></ul>
-        <div class="row">
-          <button id="reflect-now" class="primary">🌱 现在整理一次记忆</button>
-          <span id="reflect-state" class="muted"></span>
-        </div>
+      </section>
+
+      <section id="tab-memory" class="tab">
         <h3>她记得的事</h3>
         <form id="mem-form" class="row">
           <input id="mem-text" placeholder="让她记住…（例如：我每天 10 点开站会）" maxlength="200" required />
           <button class="primary">记住</button>
         </form>
         <ul id="mem-list" class="list"></ul>
+        <div class="row">
+          <button id="reflect-now" class="primary">🌱 现在整理一次记忆</button>
+          <span id="reflect-state" class="muted"></span>
+        </div>
+        <h3>换电脑 <span class="muted">把她的记忆带到另一台电脑</span></h3>
+        <div class="row">
+          <button type="button" id="mem-export">导出记忆</button>
+          <button type="button" id="mem-import">导入记忆</button>
+        </div>
+        <p class="muted">导入是合并，不会删掉这台电脑上的东西；路径和权限设置不会带过来。导出的文件里有聊天记录，请自己收好。</p>
+        <p id="mem-move-state" class="muted wrap-any" role="status" hidden></p>
       </section>
 
       <section id="tab-settings" class="tab">
-        <h3>基本</h3>
-        <label>怎么称呼你<input data-key="userName" placeholder="默认：你" /></label>
-        <label>桌宠大小 <span id="scale-val"></span><input data-key="scale" type="range" min="0.75" max="3" step="0.25" /></label>
-        <label class="check"><input data-key="gravity" type="checkbox" />拖动松手后落回屏幕底部</label>
-        <label class="check"><input data-key="autoStart" type="checkbox" />开机自动启动</label>
-        <label>剪贴板快捷键<input data-key="hotkey" placeholder="留空关闭" /></label>
-        <label class="check"><input data-key="boardAuto" type="checkbox" />公式、代码对比、表格和改过的文件写到小黑板上（普通回答留在气泡里）</label>
-        <label>黑板没人看时，多少秒后自动收起（0 = 不自动收起）<input data-key="boardHideSeconds" type="number" min="0" max="3600" /></label>
-
-        <h3>AI 内核</h3>
-        <label>用哪个 AI（换 AI 就换了一个她）
-          <select data-key="backend">
-            <option value="claude">Claude Code · Claude 大小姐（傲娇大小姐）</option>
-            <option value="codex">Codex · ChatGPT 龙娘（成熟温柔的白龙）</option>
-            <option value="dsh">DeepSeek Harness · DeepSeek 鲸鱼娘（吃白饭的大肥鱼）</option>
-          </select>
-        </label>
-        <p id="backend-status" class="muted" role="status" aria-live="polite"></p>
-        <div class="backend-fields" data-backend="claude">
-          <label>Claude Code 路径
-            <div class="row"><input data-key="claudeExe" placeholder="留空自动查找 claude" /><button type="button" class="pick-agent" data-target="claudeExe">选择</button></div>
+        <div class="group" data-group="basic">
+          <label>怎么称呼你<input data-key="userName" placeholder="默认：你" /></label>
+          <label>桌宠大小 <span id="scale-val"></span><input data-key="scale" type="range" min="0.75" max="3" step="0.25" /></label>
+          <label class="check"><input data-key="gravity" type="checkbox" />拖动松手后落回屏幕底部</label>
+          <label class="check"><input data-key="glass" type="checkbox" />面板玻璃会折射背景（觉得卡就关掉，会换成普通磨砂）</label>
+          <label class="check"><input data-key="autoStart" type="checkbox" />开机自动启动</label>
+          <label>剪贴板快捷键<input data-key="hotkey" placeholder="留空关闭" /></label>
+          <label class="check"><input data-key="boardAuto" type="checkbox" />公式、代码对比、表格和改过的文件写到小黑板上（普通回答留在气泡里）</label>
+          <label>黑板没人看时，多少秒后自动收起（0 = 不自动收起）<input data-key="boardHideSeconds" type="number" min="0" max="3600" /></label>
+          <p class="muted credits">主界面的立绘和插画：角色设定 ZipZipPipe（胖次狐）；大小姐 <a href="https://github.com/opsCar/claude-daxiaojie-assets" target="_blank">Claude大小姐的日记本</a>；龙娘 <a href="https://github.com/lmy414/ai-chan-sheets" target="_blank">ai-chan-sheets</a>；鲸鱼娘 <a href="https://github.com/JAdpp/dsh-whale-galgame" target="_blank">dsh-whale-galgame</a>（原型 上善无形）。都是 CC BY-NC-SA 4.0，有裁剪、放大和拼接。</p>
+        </div>
+        <div class="group" data-group="core">
+          <label>用哪个 AI（换 AI 就换了一个她）
+            <select data-key="backend">
+              <option value="claude">Claude Code · Claude 大小姐（傲娇大小姐）</option>
+              <option value="codex">Codex · ChatGPT 龙娘（成熟温柔的白龙）</option>
+              <option value="dsh">DeepSeek Harness · DeepSeek 鲸鱼娘（吃白饭的大肥鱼）</option>
+            </select>
           </label>
-          <label>模型<input data-key="claudeModel" list="claude-models" placeholder="留空使用 Claude Code 默认模型" /></label>
-          <datalist id="claude-models">
-            <option value="sonnet"></option>
-            <option value="opus"></option>
-            <option value="haiku"></option>
-          </datalist>
-          <label>推理强度
-            <select data-key="claudeEffort">
-              <option value="">跟随 Claude Code 默认</option>
+          <p id="backend-status" class="muted" role="status" aria-live="polite"></p>
+          <div class="backend-fields" data-backend="claude">
+            <label>Claude Code 路径
+              <div class="row"><input data-key="claudeExe" placeholder="留空自动查找 claude" /><button type="button" class="pick-agent" data-target="claudeExe">选择</button></div>
+            </label>
+            <label>模型<input data-key="claudeModel" list="claude-models" placeholder="留空使用 Claude Code 默认模型" /></label>
+            <datalist id="claude-models">
+              <option value="sonnet"></option>
+              <option value="opus"></option>
+              <option value="haiku"></option>
+            </datalist>
+            <label>推理强度
+              <select data-key="claudeEffort">
+                <option value="">跟随 Claude Code 默认</option>
+                  <option value="low">低</option>
+                  <option value="medium">中</option>
+                  <option value="high">高</option>
+                  <option value="xhigh">超高</option>
+                  <option value="max">最高</option>
+              </select>
+            </label>
+            <p class="muted">使用 Claude Code 的登录状态；首次使用请先在终端运行 <code>claude</code> 完成登录。</p>
+          </div>
+          <div class="backend-fields" data-backend="codex">
+            <label>Codex 路径
+              <div class="row"><input data-key="codexExe" placeholder="留空自动查找 codex" /><button type="button" class="pick-agent" data-target="codexExe">选择</button></div>
+            </label>
+            <label>模型<input data-key="codexModel" placeholder="留空使用 Codex 默认模型" /></label>
+            <label>推理强度
+              <select data-key="codexEffort">
+                <option value="">跟随 Codex 默认</option>
+                  <option value="minimal">最低</option>
+                  <option value="low">低</option>
+                  <option value="medium">中</option>
+                  <option value="high">高</option>
+                  <option value="xhigh">超高</option>
+              </select>
+            </label>
+            <p class="muted">使用 Codex 的登录状态：先安装（<code>npm i -g @openai/codex</code>），再在终端运行 <code>codex login</code> 用 ChatGPT 账号登录。</p>
+          </div>
+          <div class="backend-fields" data-backend="dsh">
+            <label>DeepSeek Harness 路径
+              <div class="row"><input data-key="dshExe" placeholder="留空自动查找 dsh 或 DeepSeek Harness 应用" /><button type="button" class="pick-agent" data-target="dshExe">选择</button></div>
+            </label>
+            <label>模型<input data-key="dshModel" placeholder="留空使用默认，或写 provider/model" /></label>
+            <p class="muted">使用 DeepSeek Harness 应用里的 DeepSeek 账号登录；也可以在 <code>~/.dsh/.env</code> 里写 <code>DEEPSEEK_API_KEY</code>。命令行版需要 Node.js 24.9 以上（<code>npm i -g @deepseek-ai/dsh</code>）。</p>
+          </div>
+          <label>权限
+            <select data-key="permission">
+              <option value="read-only">只读：能读文件、查资料，不能改文件或运行命令</option>
+              <option value="workspace-write">工作区可写：只改工作目录里的文件；命令在沙箱里运行，不联网</option>
+              <option value="danger-full-access">完全访问：不再询问，不受限制（谨慎）</option>
+            </select>
+          </label>
+          <label>工作目录
+            <div class="row"><input data-key="cwd" /><button type="button" id="pick-cwd">选择</button></div>
+          </label>
+        </div>
+        <div class="group" data-group="company">
+          <label class="check"><input data-key="proactive" type="checkbox" />主动模式（关掉后，除了你设的提醒、待办和目标，她不会自己开口、看屏幕或在后台做事）</label>
+          <label>调皮程度
+            <select data-key="mischief">
+              <option value="0">0 · 乖巧，不捣蛋</option>
+              <option value="1">1 · 偶尔（约 1 小时一次）</option>
+              <option value="2">2 · 经常（约半小时一次）</option>
+              <option value="3">3 · 超皮（约 10 分钟一次）</option>
+            </select>
+          </label>
+          <label class="check"><input data-key="wander" type="checkbox" />空闲时在屏幕底部散步</label>
+          <label>提醒没回应时，隔几分钟再来提醒（最多 3 次，0 = 只提醒一次）<input data-key="nagMinutes" type="number" min="0" max="240" /></label>
+          <label>喝水/休息提醒间隔（分钟，0 关闭）<input data-key="waterMinutes" type="number" min="0" max="600" /></label>
+          <label>AI 主动搭话间隔（分钟，0 关闭；会消耗 token）<input data-key="llmRemarkMinutes" type="number" min="0" max="1440" /></label>
+          <div class="row">
+            <label>安静时段开始（这段时间不看屏幕、不主动说话，到点的提醒照常）<input data-key="quietStart" type="time" /></label>
+            <label>结束<input data-key="quietEnd" type="time" /></label>
+          </div>
+          <div class="row">
+            <select id="prank-select">
+              <option value="">随机捣蛋</option>
+              <option value="peek">偷看</option>
+              <option value="fakeBug">假装代码爆炸</option>
+              <option value="dragJunk">拖走假文件</option>
+              <option value="chase">追鼠标</option>
+              <option value="knock">敲屏幕</option>
+              <option value="hide">躲猫猫</option>
+              <option value="dance">跳舞</option>
+              <option value="pinNote">贴小纸条</option>
+              <option value="climb" data-requires="windows">爬到窗口上</option>
+            </select>
+            <button type="button" id="prank-run">现在捣个蛋</button>
+          </div>
+        </div>
+        <div class="group" data-group="screen">
+          <p id="screen-capability-summary" class="muted" role="status" aria-live="polite">正在检测屏幕能力…</p>
+          <p id="screen-capability-reason" class="muted" hidden></p>
+          <div class="row"><button type="button" id="screen-refresh">重新检测</button><button type="button" id="screen-permission" class="primary" hidden>打开屏幕录制权限</button></div>
+          <label>自主程度
+            <select data-key="autonomy">
+              <option value="active">积极：常看看你在做什么，主动帮忙（每小时看屏 ≤12 次、开口 ≤8 次）</option>
+              <option value="normal">适中：偶尔看看，有事才说（每小时看屏 ≤5 次、开口 ≤4 次）</option>
+              <option value="quiet">安静：不主动看屏幕，只提醒</option>
+            </select>
+          </label>
+          <label>看你的屏幕（截图会交给模型）
+            <select data-rule="screen">
+              <option value="auto">自动</option>
+              <option value="ask">每次先问我</option>
+              <option value="off">关闭</option>
+            </select>
+          </label>
+          <label>你离开时，先帮你查刚才的报错
+            <select data-rule="research">
+              <option value="auto">自动</option>
+              <option value="off">关闭</option>
+            </select>
+          </label>
+          <label>这些窗口从不看（进程名或标题关键词，每行一个；app: 开头只比对进程名）
+            <textarea data-list="screenBlock" rows="3"></textarea>
+          </label>
+          <label class="check"><input data-key="quietInMeetings" data-requires="foreground" type="checkbox" />开会时保持安静</label>
+          <label class="check"><input data-key="hideOnFullscreen" data-requires="foreground" type="checkbox" />全屏看视频/玩游戏时躲起来</label>
+          <label class="check"><input data-key="showOverFullscreen" type="checkbox" />全屏玩游戏时也陪着你（打开后不会躲起来）</label>
+          <label class="check"><input data-key="clipboardWatch" type="checkbox" />复制了报错、代码或英文时主动问要不要帮忙</label>
+          <label class="check"><input data-key="focusGuard" data-requires="foreground" type="checkbox" />番茄钟专注时，看到你在摸鱼就提醒</label>
+          <label>摸鱼网站/应用（每行一个）
+            <textarea data-list="distractions" rows="2"></textarea>
+          </label>
+          <label class="check"><input data-key="climbWindows" data-requires="windows" type="checkbox" />偶尔爬到你的窗口上坐着</label>
+          <label class="check"><input data-key="idleActions" type="checkbox" />空闲时做些小动作（看书、吃饼干、坐着晃腿…）</label>
+          <label>每天几点写今日小结（留空关闭；保存在文档目录的「Claude Ojousama 日报」）<input data-key="summaryTime" type="time" /></label>
+          <label>她自己在后台做的事（整理记忆、每日简报、工作区巡检、每日小技巧）
+            <select data-rule="agenda">
+              <option value="auto">自动</option>
+              <option value="off">关闭</option>
+            </select>
+          </label>
+          <label>每天最多几次后台任务<input data-key="agendaPerDay" type="number" min="0" max="30" /></label>
+          <label class="check"><input data-key="morningBrief" type="checkbox" />早上给我一份今日简报</label>
+          <label class="check"><input data-key="workspacePulse" type="checkbox" />我离开时巡检工作目录（只读文件，不联网、不运行命令）</label>
+          <label>所在城市（用于天气和带伞提醒；留空不联网查天气）
+            <div class="row"><input data-key="weatherCity" placeholder="例如：Shanghai 或 上海" /><button type="button" id="weather-refresh">刷新</button></div>
+          </label>
+          <p id="weather-state" class="muted"></p>
+          <label class="check"><input data-key="updateCheck" type="checkbox" />有新版本时告诉我（从源码安装的检查 GitHub 上的新提交，一键拉取并重新构建；下载的安装包检查 GitHub Releases）</label>
+          <div class="row"><span id="update-state" class="muted grow"></span><button type="button" id="update-check">检查更新</button></div>
+          <div class="backend-fields" data-backend="claude">
+          <label>看屏和后台任务的模型<input data-key="claudeGlanceModel" list="claude-models" placeholder="留空跟随聊天模型（例如 haiku 更快更省）" /></label>
+          <label>看屏和后台任务的推理强度
+            <select data-key="claudeGlanceEffort">
+              <option value="">跟随聊天设置</option>
                 <option value="low">低</option>
                 <option value="medium">中</option>
                 <option value="high">高</option>
@@ -242,195 +427,79 @@
                 <option value="max">最高</option>
             </select>
           </label>
-          <p class="muted">使用 Claude Code 的登录状态；首次使用请先在终端运行 <code>claude</code> 完成登录。</p>
+          </div>
+          <div class="row">
+            <button type="button" id="look-now" class="primary" data-requires="manualCapture">👀 看看我在干嘛</button>
+            <button type="button" id="screen-pause">1 小时内别看</button>
+            <span id="screen-state" class="muted"></span>
+          </div>
         </div>
-        <div class="backend-fields" data-backend="codex">
-          <label>Codex 路径
-            <div class="row"><input data-key="codexExe" placeholder="留空自动查找 codex" /><button type="button" class="pick-agent" data-target="codexExe">选择</button></div>
-          </label>
-          <label>模型<input data-key="codexModel" placeholder="留空使用 Codex 默认模型" /></label>
-          <label>推理强度
-            <select data-key="codexEffort">
-              <option value="">跟随 Codex 默认</option>
-                <option value="minimal">最低</option>
-                <option value="low">低</option>
-                <option value="medium">中</option>
-                <option value="high">高</option>
-                <option value="xhigh">超高</option>
+        <div class="group" data-group="plugins">
+          <p class="muted">装上插件，她就多会一件事。插件只来自她自己的插件仓库。</p>
+          <ul id="plugin-list" class="list tasks"></ul>
+          <div class="row"><span id="plugin-shop" class="muted grow" role="status" aria-live="polite"></span><button type="button" id="plugin-check">检查更新</button></div>
+          <details class="fold">
+            <summary>自己写插件</summary>
+            <p class="muted">直接从你的文件夹运行，不会复制；里面的 .js、.json 改了就自动重开。插件是会在你电脑上运行的程序，只加载你信得过的。</p>
+            <div class="row"><button type="button" id="plugin-link">从文件夹加载…</button><span id="plugin-link-state" class="muted grow" role="status"></span></div>
+          </details>
+        </div>
+        <div class="group" data-group="rules">
+          <p class="muted">自动 / 先问我 / 禁止</p>
+          <label>帮你搬文件（聊天里让她搬）
+            <select data-rule="fileMove">
+              <option value="ask">先问我</option>
+              <option value="auto">自动（拖过去就行）</option>
+              <option value="off">禁止</option>
             </select>
           </label>
-          <p class="muted">使用 Codex 的登录状态：先安装（<code>npm i -g @openai/codex</code>），再在终端运行 <code>codex login</code> 用 ChatGPT 账号登录。</p>
-        </div>
-        <div class="backend-fields" data-backend="dsh">
-          <label>DeepSeek Harness 路径
-            <div class="row"><input data-key="dshExe" placeholder="留空自动查找 dsh 或 DeepSeek Harness 应用" /><button type="button" class="pick-agent" data-target="dshExe">选择</button></div>
+          <label>发现新下载，帮你分类整理
+            <select data-rule="tidy">
+              <option value="ask">先问我</option>
+              <option value="auto">自动整理（可撤销）</option>
+              <option value="off">关闭</option>
+            </select>
           </label>
-          <label>模型<input data-key="dshModel" placeholder="留空使用默认，或写 provider/model" /></label>
-          <p class="muted">使用 DeepSeek Harness 应用里的 DeepSeek 账号登录；也可以在 <code>~/.dsh/.env</code> 里写 <code>DEEPSEEK_API_KEY</code>。命令行版需要 Node.js 24.9 以上（<code>npm i -g @deepseek-ai/dsh</code>）。</p>
-        </div>
-        <label>权限
-          <select data-key="permission">
-            <option value="read-only">只读：能读文件、查资料，不能改文件或运行命令</option>
-            <option value="workspace-write">工作区可写：只改工作目录里的文件；命令在沙箱里运行，不联网</option>
-            <option value="danger-full-access">完全访问：不再询问，不受限制（谨慎）</option>
-          </select>
-        </label>
-        <label>工作目录
-          <div class="row"><input data-key="cwd" /><button type="button" id="pick-cwd">选择</button></div>
-        </label>
-
-        <h3>主动性</h3>
-        <label class="check"><input data-key="proactive" type="checkbox" />主动模式（提醒、打招呼、捣蛋）</label>
-        <label>调皮程度
-          <select data-key="mischief">
-            <option value="0">0 · 乖巧，不捣蛋</option>
-            <option value="1">1 · 偶尔（约 1 小时一次）</option>
-            <option value="2">2 · 经常（约半小时一次）</option>
-            <option value="3">3 · 超皮（约 10 分钟一次）</option>
-          </select>
-        </label>
-        <label class="check"><input data-key="wander" type="checkbox" />空闲时在屏幕底部散步</label>
-        <label>提醒没回应时，隔几分钟再来提醒（最多 3 次，0 = 只提醒一次）<input data-key="nagMinutes" type="number" min="0" max="240" /></label>
-        <label>喝水/休息提醒间隔（分钟，0 关闭）<input data-key="waterMinutes" type="number" min="0" max="600" /></label>
-        <label>AI 主动搭话间隔（分钟，0 关闭；会消耗 token）<input data-key="llmRemarkMinutes" type="number" min="0" max="1440" /></label>
-        <div class="row">
-          <label>安静时段开始<input data-key="quietStart" type="time" /></label>
-          <label>结束<input data-key="quietEnd" type="time" /></label>
-        </div>
-        <div class="row">
-          <select id="prank-select">
-            <option value="">随机捣蛋</option>
-            <option value="peek">偷看</option>
-            <option value="fakeBug">假装代码爆炸</option>
-            <option value="dragJunk">拖走假文件</option>
-            <option value="chase">追鼠标</option>
-            <option value="knock">敲屏幕</option>
-            <option value="hide">躲猫猫</option>
-            <option value="dance">跳舞</option>
-            <option value="pinNote">贴小纸条</option>
-            <option value="climb" data-requires="windows">爬到窗口上</option>
-          </select>
-          <button type="button" id="prank-run">现在捣个蛋</button>
-        </div>
-
-        <h3>自主与读屏</h3>
-        <p id="screen-capability-summary" class="muted" role="status" aria-live="polite">正在检测屏幕能力…</p>
-        <p id="screen-capability-reason" class="muted" hidden></p>
-        <div class="row"><button type="button" id="screen-refresh">重新检测</button><button type="button" id="screen-permission" class="primary" hidden>打开屏幕录制权限</button></div>
-        <label>自主程度
-          <select data-key="autonomy">
-            <option value="active">积极：常看看你在做什么，主动帮忙（每小时看屏 ≤12 次、开口 ≤8 次）</option>
-            <option value="normal">适中：偶尔看看，有事才说（每小时看屏 ≤5 次、开口 ≤4 次）</option>
-            <option value="quiet">安静：不主动看屏幕，只提醒</option>
-          </select>
-        </label>
-        <label>看你的屏幕（截图会交给模型）
-          <select data-rule="screen">
-            <option value="auto">自动</option>
-            <option value="ask">每次先问我</option>
-            <option value="off">关闭</option>
-          </select>
-        </label>
-        <label>你离开时，先帮你查刚才的报错
-          <select data-rule="research">
-            <option value="auto">自动</option>
-            <option value="off">关闭</option>
-          </select>
-        </label>
-        <label>这些窗口从不看（进程名或标题关键词，每行一个）
-          <textarea data-list="screenBlock" rows="3"></textarea>
-        </label>
-        <label class="check"><input data-key="quietInMeetings" data-requires="foreground" type="checkbox" />开会时保持安静</label>
-        <label class="check"><input data-key="hideOnFullscreen" data-requires="foreground" type="checkbox" />全屏看视频/玩游戏时躲起来</label>
-        <label class="check"><input data-key="showOverFullscreen" type="checkbox" />全屏玩游戏时也陪着你（打开后不会躲起来）</label>
-        <label class="check"><input data-key="clipboardWatch" type="checkbox" />复制了报错、代码或英文时主动问要不要帮忙</label>
-        <label class="check"><input data-key="focusGuard" data-requires="foreground" type="checkbox" />番茄钟专注时，看到你在摸鱼就提醒</label>
-        <label>摸鱼网站/应用（每行一个）
-          <textarea data-list="distractions" rows="2"></textarea>
-        </label>
-        <label class="check"><input data-key="climbWindows" data-requires="windows" type="checkbox" />偶尔爬到你的窗口上坐着</label>
-        <label class="check"><input data-key="idleActions" type="checkbox" />空闲时做些小动作（看书、吃饼干、坐着晃腿…）</label>
-        <label>每天几点写今日小结（留空关闭；保存在文档目录的「Claude Ojousama 日报」）<input data-key="summaryTime" type="time" /></label>
-        <label>她自己在后台做的事（整理记忆、每日简报、工作区巡检、每日小技巧）
-          <select data-rule="agenda">
-            <option value="auto">自动</option>
-            <option value="off">关闭</option>
-          </select>
-        </label>
-        <label>每天最多几次后台任务<input data-key="agendaPerDay" type="number" min="0" max="30" /></label>
-        <label class="check"><input data-key="morningBrief" type="checkbox" />早上给我一份今日简报</label>
-        <label class="check"><input data-key="workspacePulse" type="checkbox" />我离开时巡检工作目录（只读文件，不联网、不运行命令）</label>
-        <label>所在城市（用于天气和带伞提醒；留空不联网查天气）
-          <div class="row"><input data-key="weatherCity" placeholder="例如：Shanghai 或 上海" /><button type="button" id="weather-refresh">刷新</button></div>
-        </label>
-        <p id="weather-state" class="muted"></p>
-        <label class="check"><input data-key="updateCheck" type="checkbox" />有新版本时告诉我（从源码安装的检查 GitHub 上的新提交，一键拉取并重新构建；下载的安装包检查 GitHub Releases）</label>
-        <div class="row"><span id="update-state" class="muted grow"></span><button type="button" id="update-check">检查更新</button></div>
-        <div class="backend-fields" data-backend="claude">
-        <label>看屏和后台任务的模型<input data-key="claudeGlanceModel" list="claude-models" placeholder="留空跟随聊天模型（例如 haiku 更快更省）" /></label>
-        <label>看屏和后台任务的推理强度
-          <select data-key="claudeGlanceEffort">
-            <option value="">跟随聊天设置</option>
-              <option value="low">低</option>
-              <option value="medium">中</option>
-              <option value="high">高</option>
-              <option value="xhigh">超高</option>
-              <option value="max">最高</option>
-          </select>
-        </label>
-        </div>
-        <div class="row">
-          <button type="button" id="look-now" class="primary" data-requires="manualCapture">👀 看看我在干嘛</button>
-          <button type="button" id="screen-pause">1 小时内别看</button>
-          <span id="screen-state" class="muted"></span>
-        </div>
-
-        <h3>主动行为权限 <span class="muted">自动 / 先问我 / 禁止</span></h3>
-        <label>帮你搬文件（聊天里让她搬）
-          <select data-rule="fileMove">
-            <option value="ask">先问我</option>
-            <option value="auto">自动（拖过去就行）</option>
-            <option value="off">禁止</option>
-          </select>
-        </label>
-        <label>发现新下载，帮你分类整理
-          <select data-rule="tidy">
-            <option value="ask">先问我</option>
-            <option value="auto">自动整理（可撤销）</option>
-            <option value="off">关闭</option>
-          </select>
-        </label>
-        <label>后台跟进目标
-          <select data-rule="goals">
-            <option value="auto">到点自动推进</option>
-            <option value="ask">到点先问我</option>
-            <option value="off">关闭（只在我点「立即跟进」时）</option>
-          </select>
-        </label>
-        <label>每天把待办写成便签贴出来
-          <select data-rule="note">
-            <option value="auto">自动</option>
-            <option value="ask">先问我</option>
-            <option value="off">关闭</option>
-          </select>
-        </label>
-        <label>打开网页 / 程序
-          <select data-rule="open">
-            <option value="auto">自动</option>
-            <option value="ask">先问我</option>
-            <option value="off">禁止</option>
-          </select>
-        </label>
-        <label>监视的文件夹（每行一个，默认是下载文件夹）
-          <textarea data-list="watchFolders" rows="2"></textarea>
-        </label>
-        <div class="row">
-          <button type="button" id="tidy-now">现在整理一次</button>
-          <span class="muted">只整理文件夹第一层的文件，不覆盖同名文件，可撤销</span>
+          <label>后台跟进目标
+            <select data-rule="goals">
+              <option value="auto">到点自动推进</option>
+              <option value="ask">到点先问我</option>
+              <option value="off">关闭（只在我点「立即跟进」时）</option>
+            </select>
+          </label>
+          <label>每天把待办写成便签贴出来
+            <select data-rule="note">
+              <option value="auto">自动</option>
+              <option value="ask">先问我</option>
+              <option value="off">关闭</option>
+            </select>
+          </label>
+          <label>打开网页 / 程序
+            <select data-rule="open">
+              <option value="auto">自动</option>
+              <option value="ask">先问我</option>
+              <option value="off">禁止</option>
+            </select>
+          </label>
+          <label>监视的文件夹（每行一个，默认是下载文件夹）
+            <textarea data-list="watchFolders" rows="2"></textarea>
+          </label>
+          <div class="row">
+            <button type="button" id="tidy-now">现在整理一次</button>
+            <span class="muted">只整理文件夹第一层的文件，不覆盖同名文件，可撤销</span>
+          </div>
         </div>
       </section>
-    </main>
+    </aside>
     <script src="i18n.js"></script>
+    <script src="vendor/katex/katex.min.js"></script>
+    <script src="markdown.js"></script>
+    <script src="chat-view.js"></script>
+    <script src="plugin-view.js"></script>
+    <script src="glass.js"></script>
+    <script src="scene.js"></script>
+    <script src="portrait.js"></script>
+    <script src="stage.js"></script>
     <script src="panel.js"></script>
   </body>
 </html>

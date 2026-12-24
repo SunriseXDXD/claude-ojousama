@@ -177,6 +177,12 @@ const done = (run) => new Promise((resolve) => run.on('done', resolve))
     assert.ok(!fs.existsSync(dargs[dargs.indexOf('--patch') + 1]), 'the per-run patch is removed')
 
     // A run that exits without its final event failed, whatever the exit code says.
+    // Stopped by the user: said so, not reported as a failure.
+    for (const run of [new DshRun({ ...dshOptions(settings, { prompt: 'x' }), dsh: { exe: '/fake/node', args: [] } }, { spawnProcess: fakeChild }), new CodexRun({ ...codexOptions(settings, { prompt: 'x' }), codex: { exe: '/fake/codex', args: [] } }, { spawnProcess: fakeChild })]) {
+      const stopped = done(run)
+      run.kill()
+      assert.deepEqual([(await stopped).ok, (await stopped).cancelled], [false, true])
+    }
     const bad = new DshRun({ ...dshOptions(settings, { prompt: 'x' }), dsh: { exe: '/fake/node', args: [] } }, {
       spawnProcess: () => {
         const c = fakeChild()

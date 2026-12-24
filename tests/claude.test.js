@@ -152,7 +152,7 @@ const tick = () => new Promise((r) => setImmediate(r))
       { type: 'result', subtype: 'success', is_error: false, result: '好啦', session_id: 's1' },
     )
     const res = await t.done
-    assert.deepEqual(res, { ok: true, final: '好啦', sessionId: 'claude:s1', error: null, code: 0 })
+    assert.deepEqual(res, { ok: true, cancelled: false, final: '好啦', sessionId: 'claude:s1', error: null, code: 0 })
     assert.deepEqual(t.events.map((e) => e.type), ['session', 'status', 'thinking', 'text', 'text', 'text', 'tool_call', 'tool_result'])
     assert.equal(t.events[0].sessionId, 'claude:s1')
     assert.deepEqual(t.events.filter((e) => e.type === 'text').map((e) => e.text), ['我看', '我看看', '我看看'])
@@ -190,7 +190,7 @@ const tick = () => new Promise((r) => setImmediate(r))
     t.run.kill()
     const res = await t.done
     assert.equal(t.child().killed, 'SIGTERM')
-    assert.deepEqual([res.ok, res.error], [false, '已取消'])
+    assert.deepEqual([res.ok, res.cancelled, res.error], [false, true, '已取消'])
   }
   {
     const t = fakeRun({ prompt: 'x' })

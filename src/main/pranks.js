@@ -82,7 +82,7 @@ async function hide(pet) {
   await pet.motion.walkTo(home.x, 110)
   pet.release()
   pet.once('surprise', 1)
-  pet.say(T(`找到${ME()}了？……哼，算你厉害。`, 'You found me? …Hmph, not bad.'), { ttl: 2500 })
+  pet.say(line('found'), { ttl: 2500 })
 }
 
 async function dance(pet) {

@@ -2,7 +2,8 @@
 // Pure classifiers used by the autonomy loop (no Electron here, easy to unit-test).
 const { isZh } = require('./i18n')
 
-const DEFAULT_BLOCK = ['1Password', 'KeePass', 'KeePassXC', 'Bitwarden', 'LastPass', 'Dashlane', 'WeChat', 'Weixin', 'QQ', 'TIM', 'Telegram', 'WhatsApp', 'Signal', '密码', 'password', '银行', 'bank', '支付', 'alipay', 'paypal', '充值', '余额', '账单', '钱包', 'billing', 'invoice', 'wallet', 'InPrivate', '无痕', 'Incognito', '隐私浏览']
+const DEFAULT_BLOCK = ['1Password', 'KeePass', 'KeePassXC', 'Bitwarden', 'LastPass', 'Dashlane', 'WeChat', 'Weixin', 'QQ', 'TIM', 'Telegram', 'WhatsApp', 'Signal', '密码', 'password', '银行', 'bank', '支付', 'alipay', 'paypal', '充值', '余额', '账单', '钱包', 'billing', 'invoice', 'wallet', 'InPrivate', '无痕', 'Incognito', '隐私浏览', 'Private Browsing',
+  'Gmail', 'Outlook', 'Proton Mail', 'Messenger', '飞书', '钉钉', 'app:Slack', 'app:Discord', 'app:Feishu', 'app:Lark', 'app:DingTalk', 'app:LINE', 'app:Messages', 'app:Mail', 'app:olk']
 const DEFAULT_DISTRACT = ['bilibili', '哔哩哔哩', '微博', 'weibo', '抖音', 'douyin', '快手', '小红书', 'youtube', 'twitter', 'x.com', 'reddit', 'netflix', '爱奇艺', '优酷', '腾讯视频', '虎牙', '斗鱼', 'twitch', 'steam', '淘宝', '京东']
 const MEETING_PROCS = /^(zoom|teams|ms-teams|wemeetapp|wemeet|tencentmeeting|voovmeeting|webex|ciscowebex)/i
 // Only titles that mean "a meeting is running now" (not "Meeting notes", not an idle meeting app).
@@ -23,12 +24,15 @@ function titleHas(title, word) {
   return new RegExp(`(^|[^a-z0-9_])${escapeRe(word)}($|[^a-z0-9_])`, 'i').test(title)
 }
 
-/** Does the block list match this window (exact process name or a title keyword)? */
+/** A program's name as plugins and the window list may write it: "Game.exe" and "game" are the same. */
+const programName = (s) => norm(s).replace(/\.exe$/, '')
+
+/** Does the block list match this window (exact process name or a title keyword; "app:LINE" = the process only)? */
 function isBlocked(info, list) {
   const words = (Array.isArray(list) && list.length ? list : DEFAULT_BLOCK).map(norm).filter(Boolean)
   const proc = norm(info.process)
   const title = norm(info.title)
-  return words.some((w) => proc === w || titleHas(title, w))
+  return words.some((w) => (w.startsWith('app:') ? proc === w.slice(4).trim() : proc === w || titleHas(title, w)))
 }
 
 function isMeeting(info) {
@@ -90,6 +94,20 @@ function errorSignature(line) {
     .slice(0, 80)
 }
 
+/** Wallet recovery phrases: 12-24 plain lowercase words and nothing else. */
+function isPhrase(t) {
+  const words = t.split(/\s+/)
+  return words.length >= 12 && words.length <= 24 && words.every((w) => /^[a-z]{3,8}$/.test(w))
+}
+const KEYS = /-----BEGIN [A-Z ]*PRIVATE KEY|\b(sk-[\w-]{16,}|gh[pousr]_\w{20,}|github_pat_\w{20,}|AKIA[0-9A-Z]{16}|xox[abprs]-[\w-]{10,}|AIza[\w-]{30,}|eyJ[\w-]{10,}\.[\w-]{10,}\.[\w-]{10,})/
+/** A password, key or recovery phrase itself. Text that only mentions one (code with a `token` in it) is fine. */
+function isSecret(text) {
+  const t = String(text || '').trim()
+  if (KEYS.test(t) || isPhrase(t)) return true
+  if (/\s/.test(t) || t.length < 8 || t.length > 128 || /[^\x21-\x7e]/.test(t) || /^[a-z]+:\/\/|^www\.|^[\w.+-]+@[\w-]+(\.[\w-]+)+$|[\\/]/i.test(t)) return false
+  return /\d/.test(t) && [/[a-z]/, /[A-Z]/, /[^A-Za-z0-9]/].filter((r) => r.test(t)).length >= 2
+}
+
 const SECRET_HINT = /(password|passwd|pwd|token|secret|api[_-]?key|sk-[a-z0-9]|bearer|private key|BEGIN [A-Z ]*KEY)/i
 
 /**
@@ -105,9 +123,7 @@ function classifyClip(text) {
   if (!isZh() && cjk > 0.3 && !findError(t)) return 'english' // Chinese needs no spaces between words
   if (!/\s/.test(t)) return null // tokens, keys, single words, bare URLs
   if (/^https?:\/\/\S+$/.test(t)) return null
-  // Wallet recovery phrases: 12-24 plain lowercase words and nothing else.
-  const plain = t.split(/\s+/)
-  if (plain.length >= 12 && plain.length <= 24 && plain.every((w) => /^[a-z]{3,8}$/.test(w))) return null
+  if (isPhrase(t)) return null
   if (findError(t)) return 'error'
   const lines = t.split(/\r?\n/)
   const symbols = (t.match(/[{}();=<>[\]]/g) || []).length
@@ -139,5 +155,7 @@ module.exports = {
   findError,
   errorSignature,
   classifyClip,
+  isSecret,
   musicTitle,
+  programName,
 }

@@ -55,7 +55,6 @@ body {
   box-shadow: 3px 3px 0 rgba(59, 42, 32, 0.25);
   font-size: 13px;
   line-height: 1.5;
-  overflow: hidden;
   display: flex;
   flex-direction: column;
   animation: pop 0.16s steps(3);

@@ -19,6 +19,7 @@ const HELPER_EN = {
 const helperText = (s) => (s && !isZh() && HELPER_EN[s]) || s
 
 const TMP_PREFIX = 'claude-ojousama-look-'
+let shots = 0
 const SHELL_CLASSES = new Set(['Progman', 'WorkerW', 'Shell_TrayWnd', 'Shell_SecondaryTrayWnd', 'NotifyIconOverflowWindow', 'Windows.UI.Core.CoreWindow'])
 
 const unpacked = (file) => file.replace(/([\\/])app\.asar([\\/])/, '$1app.asar.unpacked$2')
@@ -365,7 +366,7 @@ class ScreenSense {
     const { width, height } = img.getSize()
     const k = Math.min(1, maxEdge / Math.max(width, height))
     const small = k < 1 ? img.resize({ width: Math.round(width * k), height: Math.round(height * k), quality: 'good' }) : img
-    const file = path.join(os.tmpdir(), `${TMP_PREFIX}${Date.now().toString(36)}.jpg`)
+    const file = path.join(os.tmpdir(), `${TMP_PREFIX}${Date.now().toString(36)}-${++shots}.jpg`) // two in the same millisecond stay two
     fs.writeFileSync(file, small.toJPEG(82))
     return { file, size: small.getSize() }
   }

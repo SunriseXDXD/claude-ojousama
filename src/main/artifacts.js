@@ -94,22 +94,24 @@ const LINKS =
   `window.ojousama={say:function(t){try{parent!==window&&parent.postMessage({ojousama:'say',text:String(t)},'*')}catch(e){}},` +
   `ask:function(t){if(navigator.userActivation&&!navigator.userActivation.isActive)return false;try{parent!==window&&parent.postMessage({ojousama:'ask',text:String(t)},'*')}catch(e){}return true}}</script>`
 
-/** Put the link script at the top of a full document's head. */
-function withLinks(html) {
-  if (/<head[^>]*>/i.test(html)) return html.replace(/<head[^>]*>/i, (m) => m + LINKS)
-  if (/<html[^>]*>/i.test(html)) return html.replace(/<html[^>]*>/i, (m) => m + LINKS)
-  return LINKS + html
-}
+// How every page starts. The policy keeps pages off the network; it only counts inside the head and for what comes
+// after it, so it goes first, before anything the page brings along.
+const HEAD =
+  '<!doctype html><meta charset="utf-8">' +
+  `<meta http-equiv="Content-Security-Policy" content="default-src 'unsafe-inline' 'unsafe-eval' data: blob:; connect-src 'none'; form-action 'none'">`
+
+/** A full document with our head in front: the parser merges its own <html> and <head> into the ones opened here. */
+const wrapPage = (html) => HEAD + LINKS + html.replace(/^\s*<!doctype[^>]*>/i, '')
 
 const page = (title, cls, body) =>
-  `<!doctype html><html><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1"><title>${esc(title)}</title><style>${PAGE_CSS}</style>${LINKS}</head><body class="${cls}">${body}</body></html>`
+  `${HEAD}<meta name="viewport" content="width=device-width, initial-scale=1"><title>${esc(title)}</title><style>${PAGE_CSS}</style>${LINKS}</head><body class="${cls}">${body}</body></html>`
 
 /** The page a viewer shows for an artifact (a full document). */
 function pageFor(a) {
   if (a.kind === 'html') {
-    if (/<html[\s>]|<!doctype/i.test(a.content)) return withLinks(a.content)
+    if (/<html[\s>]|<!doctype/i.test(a.content)) return wrapPage(a.content)
     // A fragment: give it a document with a charset and sane defaults, then its own markup.
-    return `<!doctype html><html><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1"><title>${esc(a.title)}</title><style>body{margin:0;font-family:-apple-system,BlinkMacSystemFont,'Segoe UI','PingFang SC','Microsoft YaHei',sans-serif}</style>${LINKS}</head><body>${a.content}</body></html>`
+    return `${HEAD}<meta name="viewport" content="width=device-width, initial-scale=1"><title>${esc(a.title)}</title><style>body{margin:0;font-family:-apple-system,BlinkMacSystemFont,'Segoe UI','PingFang SC','Microsoft YaHei',sans-serif}</style>${LINKS}</head><body>${a.content}</body></html>`
   }
   if (a.kind === 'svg') return page(a.title, 'svg', /<svg[\s>]/i.test(a.content) ? a.content : `<pre>${esc(a.content)}</pre>`)
   if (a.kind === 'markdown') return page(a.title, 'doc', markdown(a.content))

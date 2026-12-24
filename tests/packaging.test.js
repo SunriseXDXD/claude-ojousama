@@ -96,6 +96,40 @@ try {
   fs.writeFileSync(path.join(res, 'data.bin'), Buffer.from('cffaedfe', 'hex'), { mode: 0o644 })
   assert.deepEqual(signing.looseBinaries(path.join(dir, 'App.app', 'Contents', 'Resources')), process.platform === 'win32' ? [] : [path.join(res, 'screen-helper')])
   assert.equal(pkg.scripts['setup-signing'], 'node tools/mac-signing.js')
+  // Windows source install: the renamed runtime counts as packaged, so shortcuts and the login item start it
+  // without a path. The loader in runtime/resources/app must find the app then, or Electron's welcome page opens.
+  {
+    const { spawnSync } = require('child_process')
+    const home = path.join(dir, 'ClaudeOjousama')
+    const loader = path.join(home, 'runtime', 'resources', 'app')
+    const makeApp = (at, name) => {
+      fs.mkdirSync(path.join(at, 'src'), { recursive: true })
+      fs.writeFileSync(path.join(at, 'package.json'), JSON.stringify({ name, version: '9.8.7', main: 'src/m.js' }))
+      fs.writeFileSync(path.join(at, 'src', 'm.js'), 'console.log(JSON.stringify(global.calls))')
+      return at
+    }
+    const installed = makeApp(path.join(home, 'app'), 'installed-app')
+    const workspace = makeApp(path.join(dir, 'work space'), 'workspace-app')
+    fs.mkdirSync(loader, { recursive: true })
+    fs.copyFileSync(path.join(__dirname, '../tools/win-loader.js'), path.join(loader, 'index.js'))
+    const stub = path.join(dir, 'stub.js')
+    fs.writeFileSync(stub, "global.calls=[];const M=require('module'),l=M._load;const app=new Proxy({},{get:(_,k)=>(v)=>global.calls.push([k,v])});M._load=function(n,...r){return n==='electron'?{app}:l.call(this,n,...r)}")
+    const start = (...args) => {
+      const r = spawnSync(process.execPath, ['-r', stub, path.join(loader, 'index.js'), ...args], { encoding: 'utf8' })
+      assert.equal(r.status, 0, r.stderr)
+      return Object.fromEntries(JSON.parse(r.stdout))
+    }
+    const real = fs.realpathSync(installed)
+    assert.deepEqual(start(), { setName: 'installed-app', setVersion: '9.8.7', setAppPath: real }, 'no path: the installed app')
+    assert.equal(start('--inspect=1', workspace).setAppPath, workspace, 'dev-run.ps1 passes the workspace')
+    assert.equal(start('--hidden', path.join(dir, 'gone')).setAppPath, real, 'other arguments do not matter')
+    const ps = fs.readFileSync(path.join(__dirname, '../install.ps1'), 'utf8')
+    assert.equal(ps.charCodeAt(0), 0xfeff, 'Windows PowerShell needs the byte order mark for the Chinese text')
+    assert.match(ps, /win-loader\.js/)
+    assert.match(ps, /writeBuildInfo\(\)/)
+    assert.match(ps, /Copy-Item[^\n]*build-info\.json|Copy-Item[^\n]*\$info/, 'the installed app knows which commit it came from')
+    assert.ok(ps.indexOf('win-loader.js') > ps.indexOf('robocopy $srcRt $rt /MIR'), 'written after the runtime copy, which mirrors (deletes) it')
+  }
   console.log('PASS portable packaging targets, user-local install/update, recovery, desktop quoting and local macOS signing')
 } finally {
   fs.rmSync(dir, { recursive: true, force: true })

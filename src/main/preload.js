@@ -15,6 +15,7 @@ const SEND = [
   'pet:button',
   'pet:bubble-click',
   'pet:bubble-closed',
+  'pet:bubble-hold',
   'pet:drop',
   'note:resize',
   'note:close',
@@ -29,9 +30,14 @@ const SEND = [
 const INVOKE = [
   'pet:init',
   'panel:state',
+  'panel:portrait',
+  'panel:tone',
   'chat:send',
+  'chat:with',
   'chat:new',
   'chat:cancel',
+  'chat:archive-open',
+  'chat:archive-remove',
   'todo:add',
   'todo:update',
   'todo:remove',
@@ -61,9 +67,14 @@ const INVOKE = [
   'goal:answer',
   'memory:add',
   'memory:remove',
+  'memory:export',
+  'memory:import',
   'activity:clear',
   'activity:replay',
   'chat:replay',
+  'onboard:init',
+  'onboard:finish',
+  'agent:test',
   'look:now',
   'screen:permission',
   'screen:pause',
@@ -84,8 +95,16 @@ const INVOKE = [
   'artifact:browser',
   'artifact:board',
   'artifact:remove',
+  'plugins:list',
+  'plugins:install',
+  'plugins:cancel',
+  'plugins:remove',
+  'plugins:enable',
+  'plugins:set',
+  'plugins:button',
+  'plugins:link',
 ]
-const ON = ['pet:cmd', 'state', 'panel:tab', 'note:state', 'board:state']
+const ON = ['pet:cmd', 'stage', 'state', 'chat:live', 'panel:tab', 'note:state', 'board:state']
 
 let lang = 'zh'
 try {

@@ -330,14 +330,21 @@ function formatText(raw) {
   return html.replace(/^(<br>)+|(<br>)+$/g, '')
 }
 
-function showBubble({ id, text, buttons, ttl }) {
+const atBottom = () => bubbleText.scrollHeight - bubbleText.scrollTop - bubbleText.clientHeight < 8
+
+function showBubble({ id, text, buttons, ttl, live }) {
   clearTimeout(bubbleTimer)
   clearInterval(typeTimer)
+  // The finished answer arriving in the bubble it was streaming into: only the content changes.
+  const same = id === currentBubbleId && !bubble.classList.contains('hidden')
+  const follow = same && atBottom()
   currentBubbleId = id
-  bubble.classList.remove('hidden')
-  bubble.style.animation = 'none'
-  void bubble.offsetWidth
-  bubble.style.animation = ''
+  if (!same) {
+    bubble.classList.remove('hidden')
+    bubble.style.animation = 'none'
+    void bubble.offsetWidth
+    bubble.style.animation = ''
+  }
   bubble.dataset.long = text.length > 140 ? '1' : ''
   bubbleButtons.innerHTML = ''
   for (const b of buttons || []) {
@@ -351,7 +358,11 @@ function showBubble({ id, text, buttons, ttl }) {
     bubbleButtons.appendChild(el)
   }
   const plain = text.length <= 120 && !text.includes('```')
-  if (plain) {
+  if (same || live) {
+    const top = same ? bubbleText.scrollTop : 0
+    bubbleText.innerHTML = formatText(text)
+    bubbleText.scrollTop = follow ? bubbleText.scrollHeight : top
+  } else if (plain) {
     let n = 0
     const step = Math.max(1, Math.ceil(text.length / 40))
     bubbleText.innerHTML = ''
@@ -366,6 +377,28 @@ function showBubble({ id, text, buttons, ttl }) {
     bubbleText.scrollTop = 0
   }
   if (ttl > 0) bubbleTimer = setTimeout(hideBubble, ttl)
+  lastKey = ''
+  // It came up under the mouse, or took over the bubble the mouse is on: no mouseenter for that.
+  if (ttl > 0 && bubble.matches(':hover')) holdBubble(true)
+}
+
+/** No countdown while the mouse is on the bubble; the main process says how long it stays afterwards ('say-ttl'). */
+function holdBubble(on) {
+  if (!currentBubbleId) return
+  if (on) clearTimeout(bubbleTimer)
+  pet.send('pet:bubble-hold', { id: currentBubbleId, on })
+}
+bubble.addEventListener('mouseenter', () => holdBubble(true))
+bubble.addEventListener('mouseleave', () => holdBubble(false))
+
+/** More of a reply that is still being written. A bubble you closed (or that was replaced) stays as it is. */
+function updateBubble({ id, text }) {
+  if (id !== currentBubbleId) return
+  const follow = atBottom()
+  const top = bubbleText.scrollTop
+  bubble.dataset.long = text.length > 140 ? '1' : ''
+  bubbleText.innerHTML = formatText(text)
+  bubbleText.scrollTop = follow ? bubbleText.scrollHeight : top
   lastKey = ''
 }
 
@@ -396,14 +429,15 @@ function openInput(prefill) {
     inputText.focus()
     inputText.setSelectionRange(inputText.value.length, inputText.value.length)
   }, 30)
-  pet.send('pet:input-state', true)
+  pet.send('pet:input-state', { open: true })
   lastKey = ''
 }
-function closeInput() {
+/** Fold it away; what was typed is kept for the next time unless it is thrown away (Esc). */
+function closeInput({ discard = false } = {}) {
   if (inputBox.classList.contains('hidden')) return
   inputBox.classList.add('hidden')
   inputText.blur()
-  pet.send('pet:input-state', false)
+  pet.send('pet:input-state', { open: false, draft: discard ? '' : inputText.value })
   lastKey = ''
 }
 function autoGrow() {
@@ -423,12 +457,18 @@ inputText.addEventListener('keydown', (e) => {
   if (e.key === 'Enter' && !e.shiftKey && !e.isComposing) {
     e.preventDefault()
     submitInput()
-  } else if (e.key === 'Escape') closeInput()
+  } else if (e.key === 'Escape' && !e.isComposing) closeInput({ discard: true })
 })
 $('input-send').addEventListener('click', submitInput)
-window.addEventListener('blur', () => {
-  if (!inputText.value.trim()) closeInput()
+// Losing the focus folds the box away, so half a sentence doesn't hold up reminders or cover what is below.
+// While an input method is choosing characters the text isn't final yet: decide when it is done.
+let composing = false
+inputText.addEventListener('compositionstart', () => (composing = true))
+inputText.addEventListener('compositionend', () => {
+  composing = false
+  setTimeout(() => !document.hasFocus() && closeInput(), 0)
 })
+window.addEventListener('blur', () => composing || closeInput())
 
 // ------------------------------------------------------------ pointer: drag / click / menu
 
@@ -534,6 +574,7 @@ document.addEventListener('drop', (e) => {
 
 async function applyInit(data) {
   cfg = data
+  if (data.characterName) inputText.placeholder = T(`和 ${data.characterName} 说点什么…（Enter 发送 · Esc 关闭）`, `Say something to ${data.characterName}… (Enter to send · Esc to close)`)
   // Another character (another AI core) comes with other strips under the same names: loadSheets
   // swaps each one in as it loads, so she never blinks out.
   for (const name of Object.keys(sheets)) if (!cfg.images[name]) delete sheets[name]
@@ -562,6 +603,11 @@ pet.on('pet:cmd', async (cmd) => {
     case 'init':
       await applyInit(cmd)
       break
+    case 'say-ttl':
+      if (cmd.id !== currentBubbleId) break
+      clearTimeout(bubbleTimer)
+      bubbleTimer = setTimeout(hideBubble, cmd.ttl)
+      break
     case 'anim': {
       const now = performance.now()
       if (cmd.mode === 'base') {
@@ -584,6 +630,9 @@ pet.on('pet:cmd', async (cmd) => {
       break
     case 'say':
       showBubble(cmd)
+      break
+    case 'say-update':
+      updateBubble(cmd)
       break
     case 'hush':
       hideBubble()

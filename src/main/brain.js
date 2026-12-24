@@ -6,7 +6,7 @@
 // small idle action (incl. sitting on the taskbar edge or climbing onto your window).
 // Talking is rate-limited per autonomy level and backs off when she keeps being ignored.
 const senses = require('./senses')
-const { LINES, pick, me: ME } = require('./persona')
+const { LINES, pick, line } = require('./persona')
 const { T } = require('./i18n')
 
 const SEC = 1000
@@ -129,6 +129,7 @@ class Brain {
     if (this.dailySummary()) return
     if (this.suggest(now)) return
     if (await this.music(now)) return
+    if (this.company(info)) return // the plugin tells her what goes on there: no looks of her own, no fidgeting
     if (await this.errorScan(info, now)) return
     if (this.switchLook(info, now)) return
     if (this.periodicLook(info, now)) return
@@ -138,7 +139,8 @@ class Brain {
   /** Results of her background work wait in an inbox; show one every couple of minutes. */
   suggest(now) {
     const pet = this.pet
-    if (!pet.inboxCount() || now - (this.lastSuggest || 0) < 2 * MIN || !this.canSpeak(true)) return false
+    // nextSuggestion() already leaves out what may not be said now.
+    if (!pet.nextSuggestion() || now - (this.lastSuggest || 0) < 2 * MIN || !this.canSpeak(true, null)) return false
     this.lastSuggest = now
     pet.deliverSuggestion()
     return true
@@ -151,8 +153,10 @@ class Brain {
 
   // ------------------------------------------------------------ talking budget
 
-  canSpeak(urgent = false) {
+  /** kind: what etiquette.js is asked about (null = the caller has already checked). */
+  canSpeak(urgent = false, kind = 'talk') {
     const pet = this.pet
+    if (kind && !pet.may(kind)) return false
     if (this.isQuiet() || pet.isBusy() || !pet.userPresent()) return false
     if (!urgent && Date.now() < this.backoffUntil) return false
     const hourAgo = Date.now() - 60 * MIN
@@ -164,8 +168,15 @@ class Brain {
     this.spoke.push(Date.now())
   }
 
+  /** The plugin's word about it when the program in front is one she keeps the user company in: { processes, overlay }. */
+  company(info) {
+    const c = this.pet.accompanying && this.pet.accompanying()
+    return c && info && !info.own && c.processes.some((p) => senses.programName(p) === senses.programName(info.process)) ? c : null
+  }
+
   /** Model looks she starts by herself are capped per hour (each one costs a model call). */
   canLook() {
+    if (!this.pet.may('look') || this.company(this.fg)) return false
     const hourAgo = Date.now() - 60 * MIN
     this.looks = (this.looks || []).filter((t) => t > hourAgo)
     return this.looks.length < this.level().looksPerHour
@@ -199,7 +210,8 @@ class Brain {
   handleFullscreen(info) {
     const pet = this.pet
     const s = pet.settings()
-    const want = !!(s.hideOnFullscreen && !s.showOverFullscreen && info && info.fullscreen && !info.own && pet.onDisplay(info.display.id))
+    const company = this.company(info)
+    const want = !!(s.hideOnFullscreen && !s.showOverFullscreen && info && info.fullscreen && !info.own && !(company && company.overlay) && pet.onDisplay(info.display.id))
     if (want !== this.hidden) {
       this.hidden = want
       pet.setHidden(want)
@@ -247,7 +259,7 @@ class Brain {
     if (!hit) return false
     const key = `${info.process}|${hit}`
     const last = this.focusNudged.get(key) || 0
-    if (now - last < 5 * MIN || !this.canSpeak(true) || !this.wants('focus')) return false
+    if (now - last < 5 * MIN || !this.canSpeak(true, 'focus-guard') || !this.wants('focus')) return false
     this.focusNudged.set(key, now)
     this.noteSpoke()
     const again = now - last < 15 * MIN // caught twice in a row: she gets properly cross
@@ -281,7 +293,7 @@ class Brain {
     pet.once('stretch', 3)
     pet.logActivity('look', T(`你已经连续用 ${s.proc} ${mins} 分钟了，提醒休息`, `You've used ${s.proc} for ${mins} min straight; suggested a break`))
     pet
-      .say(T(`已经连续用 ${pet.appName(s.proc)} ${mins} 分钟了。起来伸个懒腰——才不是担心你。`, `${mins} minutes straight in ${pet.appName(s.proc)}. Get up and stretch — not that I'm worried about you.`), {
+      .say(line('rest', { app: pet.appName(s.proc), n: mins }), {
         ttl: 20000,
         buttons: [
           { id: 'rest', label: T('休息 5 分钟', 'Rest 5 min') },
@@ -302,7 +314,7 @@ class Brain {
     const pet = this.pet
     const t = String(pet.settings().summaryTime || '')
     const m = t.match(/^(\d{1,2}):(\d{2})$/)
-    if (!m) return false
+    if (!m || !pet.settings().onboarded) return false // it calls the model
     const d = new Date()
     if (d.getHours() * 60 + d.getMinutes() < Number(m[1]) * 60 + Number(m[2])) return false
     if (pet.store.get('pet').lastSummaryDay === d.toDateString() || pet.isBusy()) return false
@@ -323,7 +335,7 @@ class Brain {
     if (now - this.lastSongSaid > 20 * MIN && Math.random() < 0.6 && this.canSpeak()) {
       this.lastSongSaid = now
       this.noteSpoke()
-      pet.say(T(`在听《${song}》？……品味还行，${ME()}也跟着晃一下♪`, `Listening to "${song}"? …Decent taste. I'll sway along a little ♪`), { ttl: 5000 })
+      pet.say(line('song', { song }), { ttl: 5000 })
     }
     return true
   }
@@ -332,7 +344,7 @@ class Brain {
   async errorScan(info, now) {
     const pet = this.pet
     const L = this.level()
-    if (!L.errorScan || now < this.nextErrorScan || pet.isBusy()) return false // busy: scan again next time
+    if (!L.errorScan || now < this.nextErrorScan || pet.isBusy() || !pet.may('look')) return false // busy: scan again next time
     this.nextErrorScan = now + L.errorScan * this.backoff()
     if (info.own || info.shell || info.fullscreen || !pet.screenAllowed(info)) return false
     let img
@@ -399,10 +411,11 @@ class Brain {
     if (mood >= 2) pool.push('cheer', 'giggle', 'laugh')
     // Sitting on your windows is her favourite; the taskbar edge is the fallback.
     if (s.climbWindows) pool.push('climb', 'climb', 'climb', 'climb')
-    if (pet.hasUnlock('kitten')) pool.push('kitten')
-    if (pet.hasUnlock('magic')) pool.push('magic')
-    if (pet.hasUnlock('cheersign') && this.session.proc && now - this.session.since > 30 * MIN) pool.push('cheersign', 'cheersign')
-    if (pet.hasUnlock('gift') && now - (pet.store.get('pet').lastGiftAt || 0) > 3 * 864e5) pool.push('gift')
+    const chatty = pet.may('talk') // small movements are fine at any time, lines and scenes are not
+    if (chatty && pet.hasUnlock('kitten')) pool.push('kitten')
+    if (chatty && pet.hasUnlock('magic')) pool.push('magic')
+    if (chatty && pet.hasUnlock('cheersign') && this.session.proc && now - this.session.since > 30 * MIN) pool.push('cheersign', 'cheersign')
+    if (chatty && pet.hasUnlock('gift') && now - (pet.store.get('pet').lastGiftAt || 0) > 3 * 864e5) pool.push('gift')
     const act = pick(pool)
     if (act === 'sit') pet.perchOnTaskbar(rand(30, 75) * SEC)
     else if (act === 'climb') pet.climbAuto()
@@ -410,7 +423,7 @@ class Brain {
     else {
       pet.once(act, ['read', 'music', 'phone', 'write', 'relax', 'clean', 'umbrella'].includes(act) ? 4 : 2)
       const lines = LINES.idle[act]
-      if (lines && Math.random() < 0.3) pet.say(pick(lines), { ttl: 4000 })
+      if (lines && chatty && Math.random() < 0.3) pet.say(pick(lines), { ttl: 4000 })
     }
     return true
   }
@@ -420,7 +433,7 @@ class Brain {
     const e = this.lastError
     if (!e || e.accepted || e.declined || e.researched || idle < 180 || now - e.at > 15 * MIN) return
     // Sending screen content while the user is away needs both rules on "auto".
-    if (this.pet.rule('research') === 'off' || this.pet.rule('screen') !== 'auto') return
+    if (this.pet.rule('research') === 'off' || this.pet.rule('screen') !== 'auto' || !this.pet.may('look')) return
     e.researched = true
     this.pet.preResearch(e)
   }

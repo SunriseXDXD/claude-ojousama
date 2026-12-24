@@ -83,7 +83,7 @@ check('every fixed Chinese string in the pages has an English translation', () =
 
 check('renderer scripts route Chinese through T()', () => {
   const dir = path.join(__dirname, '../src/renderer')
-  for (const f of ['panel.js', 'note.js', 'board.js', 'pet.js']) {
+  for (const f of ['panel.js', 'plugin-view.js', 'note.js', 'board.js', 'pet.js', 'welcome.js']) {
     const src = fs.readFileSync(path.join(dir, f), 'utf8')
     src.split('\n').forEach((line, i) => {
       if (!CJK.test(line) || /^\s*(\/\/|\*)/.test(line)) return
