@@ -153,7 +153,10 @@ class PluginHost extends EventEmitter {
       if (this.conf(id).enabled) {
         p.crashes = []
         await this.start(p)
-      } else this.emit('change', id)
+      } else {
+        this.unwatch(p)
+        this.emit('change', id)
+      }
     }
   }
 

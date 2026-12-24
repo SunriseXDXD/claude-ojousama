@@ -223,10 +223,10 @@ tools/fake-pet.js    测试用的假 pet：记录每次调用，能推进时间
 plugins/hello/       示例：打开就打个招呼，做一个表情，一个开关设置
 ```
 
-- [ ] `build-index.js` 的测试：同样的内容生成同样的结果；工作区有未提交的插件改动时报错退出（否则 `ref` 指向的文件和校验值对不上）；`tests/`、`node_modules`、源码型的 `mods/**/*.cs` 不进 `files`。
-- [ ] 用「从文件夹加载…」装上 `hello`，看她打招呼、开关生效、关掉后进程消失。
-- [ ] 告诉用户：在 GitHub 新建 `claude-ojousama-plugin`，提交、推送，跑一次 `npm run index` 再提交，之后「插件」分页里就能看到并安装。
-- [ ] 更新主仓库的 `README.md`（一小节「插件」）和 `CLAUDE.md`（架构、规则由宿主强制、主仓库不写具体插件）。
+- [x] `build-index.js` 的测试：同样的内容生成同样的结果；工作区有未提交的插件改动时报错退出（否则 `ref` 指向的文件和校验值对不上）；`tests/`、`node_modules`、源码型的 `mods/**/*.cs` 不进 `files`。
+- [x] 用「从文件夹加载…」装上 `hello`，看她打招呼、开关生效、关掉后进程消失。
+- [x] 告诉用户：在 GitHub 新建 `claude-ojousama-plugin`，提交、推送，跑一次 `npm run index` 再提交，之后「插件」分页里就能看到并安装。
+- [x] 更新主仓库的 `README.md`（一小节「插件」）和 `CLAUDE.md`（架构、规则由宿主强制、主仓库不写具体插件）。
 
 ## 这次不做
 

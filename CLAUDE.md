@@ -64,6 +64,14 @@ This file summarises a long claude.ai session (Nov–Dec 2026) that built most o
   context as data and skips what the session already has (`state.shown`); `labels` = what the user sees under the box and in
   回想 (`message.with`). 看屏幕 set to 关闭, a pause and the never-look list win over the box; `senses.isSecret` and the
   password managers' formats keep passwords out. Electron 44's clipboard is async and has no `readImage`.
+- `plugins/` — plugins (设置 → 插件). `host.js` runs each enabled one in its own `utilityProcess` (`runner.js` builds its `pet`),
+  restarts it after a crash (1 / 5 / 30 s, then gives up), kills one that hangs, and runs a developer's folder in place
+  (`conf.linked`, restarted when its .js / .json change). `catalog.js` reads `index.json` of the plugin repository (only when the
+  page is opened, at most every 10 min) and swaps in a folder only after every file matched its size and SHA-256; `shelf.js` = the
+  cards for `renderer/plugin-view.js`; `manifest.js` checks plugin.json. Every rule about speaking, rate limits, full screen and AI
+  quota is enforced by the app (`pluginBridge` in main.js, `may('plugin')`), never left to a plugin. The interface is documented in
+  the plugin repository's `docs/api.md`: changing it means changing both. Data in `userData/plugins`, choices in `settings.plugins`
+  (not transferred). Nothing installed = no process, no network, no folder. No plugin is ever named in this repository.
 - `transfer.js` — moving to another computer (panel → 羁绊 → 她记得的 → 导出/导入记忆). `mergeData(local, incoming)` is pure and
   idempotent (max, not sum); reads an export file or a raw `pet-data.json`. New store keys are not carried over unless
   added there. Never let paths, `permission`, `rules` or model settings through; artifact ids are validated (file names).
